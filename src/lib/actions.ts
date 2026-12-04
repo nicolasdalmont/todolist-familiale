@@ -396,18 +396,26 @@ export async function updateTaskAction(formData: FormData) {
   const shareRoles = parseShareRoles(formData, creatorId);
   const visibility = computeVisibility(creatorId, Array.from(shareRoles.keys()));
 
+  let previousStatus: string | undefined;
   try {
-    await sql`
-      update tasks
+    // Ancien statut renvoyé par la même requête, voir setStatusAction.
+    const rows = await sql`
+      with previous as (select id, status from tasks where id = ${taskId} for update)
+      update tasks t
       set title = ${title}, description = ${description}, due_at = ${dueAt},
           visibility = ${visibility}, status = ${status},
-          completed_at = case when ${status} = 'done' then coalesce(completed_at, now()) else null end,
+          completed_at = case when ${status} = 'done' then coalesce(t.completed_at, now()) else null end,
           recurrence = ${JSON.stringify(recurrence)}, category = ${category}
-      where id = ${taskId}
+      from previous
+      where t.id = previous.id
+      returning previous.status as previous_status
     `;
+    previousStatus = (rows[0] as { previous_status: string } | undefined)?.previous_status;
   } catch (e) {
     throw new Error(e instanceof Error ? e.message : "Impossible de mettre à jour la tâche.");
   }
+  if (!previousStatus) return;
+  const completed = status === "done" && previousStatus !== "done";
 
   // Partage effectif avant modification, pour ne notifier que les personnes
   // réellement ajoutées par cette modification (pas celles déjà présentes).
@@ -436,6 +444,9 @@ export async function updateTaskAction(formData: FormData) {
 
   if (visibility === "shared") {
     await logActivity({ taskId, actorId: userId, type: "task_updated", taskTitle: title });
+    if (completed) {
+      await logActivity({ taskId, actorId: userId, type: "status_changed", taskTitle: title, detail: STATUS_LABELS.done });
+    }
 
     // Trace chaque changement d'échéance sur une tâche partagée, en plus du
     // task_updated générique ci-dessus (affiché dans le fil "Activité du
@@ -476,6 +487,11 @@ export async function updateTaskAction(formData: FormData) {
         )
       );
     }
+  }
+
+  // En dernier : partage, tags et checklist saisis sont alors en base.
+  if (completed) {
+    await handleTaskCompleted(taskId, userId);
   }
 
   revalidatePath("/");
@@ -594,19 +610,14 @@ export async function deleteTaskAction(formData: FormData) {
   redirect("/tasks");
 }
 
-// Change le statut d'une tâche. Si elle est récurrente et clôturée
-// ("done"), régénère automatiquement la prochaine occurrence avec les
-// mêmes assignations.
-export async function setStatusAction(taskId: string, status: string) {
-  const userId = await getSessionUserId();
-  if (!userId) redirect("/login");
-
-  const access = await getTaskAccess(taskId, userId);
-  if (!access.exists) return;
-  if (!access.canEdit) {
-    throw new Error("Tu n'as pas le droit de modifier le statut de cette tâche.");
-  }
-
+// Effets d'une clôture, communs aux deux chemins qui peuvent terminer une
+// tâche : les boutons de statut (setStatusAction) et le sélecteur « Statut »
+// du formulaire de modification (updateTaskAction). À n'appeler que sur une
+// vraie transition vers "done", sans quoi réenregistrer une tâche déjà
+// terminée recréerait une occurrence. La tâche est relue en base : depuis le
+// formulaire, l'appeler après l'enregistrement du partage, des tags et de la
+// checklist, pour que l'occurrence suivante reprenne les valeurs saisies.
+async function handleTaskCompleted(taskId: string, userId: string) {
   const taskRows = await sql`select * from tasks where id = ${taskId}`;
   const task = taskRows[0] as
     | {
@@ -628,38 +639,12 @@ export async function setStatusAction(taskId: string, status: string) {
     | undefined;
   if (!task) return;
 
-  try {
-    await sql`update tasks
-      set status = ${status},
-          completed_at = case when ${status} = 'done' then coalesce(completed_at, now()) else null end
-      where id = ${taskId}`;
-  } catch (e) {
-    throw new Error(e instanceof Error ? e.message : "Impossible de mettre à jour le statut.");
-  }
-
   // Streak personnel : une clôture compte pour l'auteur de l'action, tâche
   // privée ou partagée — pas de garde de visibilité ici (voir
   // logUserActivity ci-dessus).
-  if (status === "done") {
-    await logUserActivity(userId);
-  }
+  await logUserActivity(userId);
 
-  if (task.visibility === "shared") {
-    // Un changement de statut n'est plus notifié (ni push, ni pastille) :
-    // qu'un proche fasse avancer une tâche partagée est de l'ambiance, pas
-    // une sollicitation — ça reste visible dans « Activité du jour » via
-    // logActivity (audit UX INC-7, 10/09/2026).
-    const statusLabel = STATUS_LABELS[status as TaskStatus] ?? status;
-    await logActivity({
-      taskId,
-      actorId: userId,
-      type: "status_changed",
-      taskTitle: task.title,
-      detail: statusLabel,
-    });
-  }
-
-  if (status === "done" && task.recurrence && task.recurrence.type !== "none") {
+  if (task.recurrence && task.recurrence.type !== "none") {
     const next = computeNextOccurrence(task.due_at, task.recurrence);
     if (next) {
       const newRows = await sql`
@@ -712,7 +697,7 @@ export async function setStatusAction(taskId: string, status: string) {
   const isAgendaActivity =
     !!task.garden_activity_id || !!task.car_activity_id || !!task.health_activity_id || !!task.finances_activity_id;
   let activityChecklistLabels: string[] = [];
-  if (status === "done" && isAgendaActivity) {
+  if (isAgendaActivity) {
     const checklistRows = await sql`select label from checklist_items where task_id = ${taskId}`;
     activityChecklistLabels = (checklistRows as { label: string }[]).map((r) => r.label);
   }
@@ -722,7 +707,7 @@ export async function setStatusAction(taskId: string, status: string) {
   // src/lib/garden.ts. Indépendant du bloc de récurrence ci-dessus : une
   // tâche Jardin porte toujours recurrence.type = "none" (la récurrence par
   // périodes est gérée par garden_activities, pas par tasks.recurrence).
-  if (status === "done" && task.garden_activity_id && task.garden_occurrence_month && task.garden_occurrence_year) {
+  if (task.garden_activity_id && task.garden_occurrence_month && task.garden_occurrence_year) {
     await advanceGardenActivity(
       task.garden_activity_id,
       task.garden_occurrence_month,
@@ -737,7 +722,7 @@ export async function setStatusAction(taskId: string, status: string) {
   // générique ci-dessus : une tâche Voiture porte toujours
   // recurrence.type = "none" (la récurrence par intervalle est gérée par
   // car_activities, pas par tasks.recurrence).
-  if (status === "done" && task.car_activity_id) {
+  if (task.car_activity_id) {
     await advanceCarActivity(task.car_activity_id, activityChecklistLabels);
   }
 
@@ -745,7 +730,7 @@ export async function setStatusAction(taskId: string, status: string) {
   // et crée l'instance suivante si elle est récurrente — voir
   // advanceHealthActivity(), src/lib/health.ts. Même logique que Voiture
   // ci-dessus.
-  if (status === "done" && task.health_activity_id) {
+  if (task.health_activity_id) {
     await advanceHealthActivity(task.health_activity_id, activityChecklistLabels);
   }
 
@@ -753,8 +738,60 @@ export async function setStatusAction(taskId: string, status: string) {
   // l'activité et crée l'instance suivante si elle est récurrente — voir
   // advanceFinancesActivity(), src/lib/finances.ts. Même logique que
   // Voiture/Santé ci-dessus.
-  if (status === "done" && task.finances_activity_id) {
+  if (task.finances_activity_id) {
     await advanceFinancesActivity(task.finances_activity_id, activityChecklistLabels);
+  }
+}
+
+// Change le statut d'une tâche. Si elle est récurrente et clôturée
+// ("done"), régénère automatiquement la prochaine occurrence avec les
+// mêmes assignations.
+export async function setStatusAction(taskId: string, status: string) {
+  const userId = await getSessionUserId();
+  if (!userId) redirect("/login");
+
+  const access = await getTaskAccess(taskId, userId);
+  if (!access.exists) return;
+  if (!access.canEdit) {
+    throw new Error("Tu n'as pas le droit de modifier le statut de cette tâche.");
+  }
+
+  let previousStatus: string | undefined;
+  try {
+    // Ancien statut lu et nouveau écrit en une seule requête (ligne
+    // verrouillée) : un double envoi ne déclenche qu'une fois la clôture.
+    const rows = await sql`
+      with previous as (select id, status from tasks where id = ${taskId} for update)
+      update tasks t
+      set status = ${status},
+          completed_at = case when ${status} = 'done' then coalesce(t.completed_at, now()) else null end
+      from previous
+      where t.id = previous.id
+      returning previous.status as previous_status
+    `;
+    previousStatus = (rows[0] as { previous_status: string } | undefined)?.previous_status;
+  } catch (e) {
+    throw new Error(e instanceof Error ? e.message : "Impossible de mettre à jour le statut.");
+  }
+  if (!previousStatus) return;
+
+  if (access.visibility === "shared") {
+    // Un changement de statut n'est plus notifié (ni push, ni pastille) :
+    // qu'un proche fasse avancer une tâche partagée est de l'ambiance, pas
+    // une sollicitation — ça reste visible dans « Activité du jour » via
+    // logActivity (audit UX INC-7, 10/09/2026).
+    const statusLabel = STATUS_LABELS[status as TaskStatus] ?? status;
+    await logActivity({
+      taskId,
+      actorId: userId,
+      type: "status_changed",
+      taskTitle: access.title ?? "",
+      detail: statusLabel,
+    });
+  }
+
+  if (status === "done" && previousStatus !== "done") {
+    await handleTaskCompleted(taskId, userId);
   }
 
   revalidatePath("/");

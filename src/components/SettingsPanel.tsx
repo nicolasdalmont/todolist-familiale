@@ -96,7 +96,8 @@ export function SettingsPanel({ settings }: { settings: AppSettings }) {
         <h3 className="text-sm font-bold">Agendas</h3>
         <p className="mt-0.5 text-[12.5px] leading-snug text-ink-muted">
           Un agenda désactivé disparaît du menu. Ses activités et les tâches liées restent en base mais ne
-          sont plus affichées ; les réactiver les fait réapparaître.
+          sont plus affichées ; les réactiver les fait réapparaître. Pour Cadeaux, les tâches saisies à la
+          main dans cette catégorie restent visibles.
         </p>
         <div className="mt-3 flex flex-col gap-2.5">
           {AGENDA_KEYS.map((key) => (

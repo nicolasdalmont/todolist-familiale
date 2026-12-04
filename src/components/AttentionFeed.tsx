@@ -7,7 +7,7 @@ import type { NotificationItem, NotificationType } from "@/lib/types";
 import { markNotificationReadAction, markNotificationsReadAction } from "@/lib/actions";
 import { useGlobalTransition } from "@/components/PendingOverlay";
 import { Time } from "./Time";
-import { IconCalendar, IconChat, IconCheck, IconPencil, IconUsers, IconX } from "./Icons";
+import { IconCalendar, IconChat, IconCheck, IconGift, IconPencil, IconUsers, IconX } from "./Icons";
 
 // Fil « À ton attention » affiché sous les compteurs de l'écran d'accueil
 // (src/components/HomeDashboard.tsx) : le miroir in-app des notifications
@@ -26,6 +26,7 @@ const TYPE_ICON: Record<NotificationType, typeof IconChat> = {
   comment_added: IconChat,
   status_changed: IconCheck,
   due_soon: IconCalendar,
+  gift_event_shared: IconGift,
 };
 
 export function AttentionFeed({ notifications }: { notifications: NotificationItem[] }) {
@@ -97,9 +98,9 @@ export function AttentionFeed({ notifications }: { notifications: NotificationIt
               key={n.id}
               className="flex items-start gap-1.5 rounded-2xl border border-brand/30 bg-surface p-3 shadow-sm"
             >
-              {n.task_id ? (
+              {n.task_id || n.gift_event_id ? (
                 <Link
-                  href={`/tasks/${n.task_id}`}
+                  href={n.task_id ? `/tasks/${n.task_id}` : `/cadeaux/${n.gift_event_id}`}
                   onClick={() => void markNotificationReadAction(n.id)}
                   className={`${innerClass} rounded-lg transition hover:opacity-80`}
                 >

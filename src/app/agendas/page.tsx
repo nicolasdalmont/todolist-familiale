@@ -5,7 +5,7 @@ import { getAppSettings } from "@/lib/queries";
 import { isAgendaEnabled, type AgendaKey } from "@/lib/agendas";
 import { Topbar } from "@/components/Topbar";
 import { HelpButton } from "@/components/HelpButton";
-import { IconCar, IconEuro, IconHeart, IconLeaf } from "@/components/Icons";
+import { IconCar, IconEuro, IconGift, IconHeart, IconLeaf } from "@/components/Icons";
 
 export const dynamic = "force-dynamic";
 
@@ -26,6 +26,7 @@ const AGENDAS: { key: AgendaKey; href: string; label: string; description: strin
   { key: "voiture", href: "/voiture", label: "Voiture", description: "Entretien, révision, contrôle technique…", Icon: IconCar },
   { key: "sante", href: "/sante", label: "Santé", description: "Visites médicales, dentiste, vaccins…", Icon: IconHeart },
   { key: "finances", href: "/finances", label: "Finances", description: "Impôts, assurances, abonnements…", Icon: IconEuro },
+  { key: "cadeaux", href: "/cadeaux", label: "Cadeaux", description: "Noël, anniversaires, idées et achats…", Icon: IconGift },
 ];
 
 export default async function AgendasPage() {
@@ -42,8 +43,8 @@ export default async function AgendasPage() {
           <h2 className="text-lg font-extrabold">Agendas</h2>
           <HelpButton title="Agendas">
             <p>
-              Chaque agenda regroupe des activités récurrentes propres à un domaine (Jardin, Voiture,
-              Santé, Finances) — ouvre l&apos;un d&apos;eux pour le détail de son fonctionnement.
+              Jardin, Voiture, Santé et Finances regroupent des activités récurrentes ; Cadeaux suit les
+              idées de cadeau par événement. Ouvre l&apos;un d&apos;eux pour le détail de son fonctionnement.
             </p>
             <p>
               L&apos;admin peut désactiver un agenda inutilisé depuis Admin → Réglages : il disparaît

@@ -19,14 +19,24 @@ export async function notifyUser(params: {
   userId: string;
   type: NotificationType;
   taskId?: string | null;
+  giftEventId?: string;
   title: string;
   body?: string | null;
 }): Promise<void> {
   try {
-    await sql`
-      insert into notifications (user_id, type, task_id, title, body)
-      values (${params.userId}, ${params.type}, ${params.taskId ?? null}, ${params.title}, ${params.body ?? null})
-    `;
+    // La colonne gift_event_id (migration 013) n'est citée que lorsqu'elle
+    // sert, pour ne pas lier les notifications de tâches à cette migration.
+    if (params.giftEventId) {
+      await sql`
+        insert into notifications (user_id, type, gift_event_id, title, body)
+        values (${params.userId}, ${params.type}, ${params.giftEventId}, ${params.title}, ${params.body ?? null})
+      `;
+    } else {
+      await sql`
+        insert into notifications (user_id, type, task_id, title, body)
+        values (${params.userId}, ${params.type}, ${params.taskId ?? null}, ${params.title}, ${params.body ?? null})
+      `;
+    }
   } catch (e) {
     console.error("notifyUser:", e instanceof Error ? e.message : e);
   }
@@ -34,7 +44,7 @@ export async function notifyUser(params: {
   await sendPushToUser(params.userId, {
     title: params.title,
     body: params.body,
-    url: params.taskId ? `/tasks/${params.taskId}` : "/",
+    url: params.giftEventId ? `/cadeaux/${params.giftEventId}` : params.taskId ? `/tasks/${params.taskId}` : "/",
   });
 }
 

@@ -27,9 +27,9 @@ export async function setReminderEnabledAction(enabled: boolean): Promise<Result
   return { ok: true };
 }
 
-// Activation individuelle des 4 agendas (migration 009) — voir
+// Activation individuelle des agendas (migration 009) — voir
 // src/lib/agendas.ts. Le nom de colonne ne peut pas être paramétré dans le
-// tag SQL : on distingue les 4 cas plutôt que d'interpoler `agenda` dans la
+// tag SQL : on distingue les cas plutôt que d'interpoler `agenda` dans la
 // requête.
 export async function setAgendaEnabledAction(agenda: AgendaKey, enabled: boolean): Promise<Result> {
   await requireAdmin();
@@ -49,8 +49,14 @@ export async function setAgendaEnabledAction(agenda: AgendaKey, enabled: boolean
       case "finances":
         await sql`update app_settings set finances_enabled = ${value}, updated_at = now() where id = 1`;
         break;
+      case "cadeaux":
+        await sql`update app_settings set cadeaux_enabled = ${value}, updated_at = now() where id = 1`;
+        break;
     }
   } catch (e) {
+    if ((e as { code?: string } | null)?.code === "42703" && agenda === "cadeaux") {
+      return { error: "Applique d'abord la migration 013_gifts.sql sur Neon." };
+    }
     if ((e as { code?: string } | null)?.code === "42P01") {
       return { error: "Applique d'abord la migration 009_agenda_toggles.sql sur Neon." };
     }

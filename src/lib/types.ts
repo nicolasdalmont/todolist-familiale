@@ -55,6 +55,7 @@ export interface AppSettings {
   voitureEnabled: boolean;
   santeEnabled: boolean;
   financesEnabled: boolean;
+  cadeauxEnabled: boolean;
 }
 
 export interface Comment {
@@ -145,12 +146,15 @@ export type NotificationType =
   | "task_deleted"
   | "comment_added"
   | "status_changed"
-  | "due_soon";
+  | "due_soon"
+  | "gift_event_shared";
 
 export interface NotificationItem {
   id: string;
   type: NotificationType;
   task_id: string | null;
+  // Événement cadeau visé (migration 013), le cas échéant.
+  gift_event_id?: string | null;
   title: string;
   body: string | null;
   read_at: string | null;
@@ -290,4 +294,51 @@ export interface FinancesActivity {
   createdAt: string;
   assignees: Pick<Profile, "id" | "name" | "color">[];
   openTask: { id: string; status: TaskStatus; due_at: string | null; checklist: ChecklistItem[] } | null;
+}
+
+// Onglet Cadeaux (migration 013) — voir src/lib/gift-queries.ts et
+// docs/conception-cadeaux.md.
+export type GiftStatus = "idea" | "to_buy" | "to_order" | "ordered" | "bought" | "received" | "abandoned";
+export type GiftMemberRole = "viewer" | "collab";
+export type GiftEventRole = "owner" | GiftMemberRole;
+export type GiftPerson = Pick<Profile, "id" | "name" | "color">;
+
+export interface GiftEvent {
+  id: string;
+  name: string;
+  eventDate: string; // "YYYY-MM-DD"
+  owner: GiftPerson;
+  myRole: GiftEventRole;
+  members: Array<GiftPerson & { role: GiftMemberRole }>;
+  // Compteurs limités aux entrées visibles par l'utilisateur courant.
+  entryCount: number;
+  giftCount: number;
+}
+
+export interface GiftIdea {
+  id: string;
+  title: string;
+  status: GiftStatus;
+  note: string;
+}
+
+export interface GiftComment {
+  id: string;
+  body: string;
+  createdAt: string;
+  author: GiftPerson;
+}
+
+export interface GiftEntry {
+  id: string;
+  label: string;
+  linkedUserId: string | null;
+  createdBy: string;
+  hiddenFrom: string[];
+  gifts: GiftIdea[];
+  comments: GiftComment[];
+}
+
+export interface GiftEventDetail extends GiftEvent {
+  entries: GiftEntry[];
 }

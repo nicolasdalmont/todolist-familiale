@@ -1,6 +1,7 @@
 # Cadeaux — conception et plan de réalisation
 
-Décisions validées le 04/12/2026. Rien n'est encore codé.
+Décisions validées le 04/12/2026. Lot 1 codé (non encore déployé : la
+migration 013 reste à appliquer) ; lots 2 et 3 à faire.
 
 ## 1. Règles fonctionnelles
 
@@ -117,8 +118,8 @@ terminées), `notifications.gift_event_id` (cascade),
   une branche Neon.
 - Appliquer la migration sur Neon **avant** de pousser le code.
 
-## 7. Point restant à confirmer
+## 7. Retrait d'un membre
 
-Retrait d'un membre qui a créé des entrées : proposition — les entrées
-visibles du créateur de l'événement lui reviennent ; celles qui lui sont
-masquées sont supprimées, avec un avertissement sans détail ni compteur.
+Les entrées qu'il a créées et qui sont visibles du créateur de l'événement
+reviennent à ce dernier ; celles qui lui sont masquées sont supprimées,
+avec un avertissement sans détail ni compteur.

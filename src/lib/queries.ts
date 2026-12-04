@@ -44,13 +44,13 @@ const DEFAULT_APP_SETTINGS: AppSettings = {
   voitureEnabled: true,
   santeEnabled: true,
   financesEnabled: true,
+  cadeauxEnabled: true,
 };
 
 export async function getAppSettings(): Promise<AppSettings> {
   try {
     const rows = await sql`
-      select reminder_enabled, jardin_enabled, voiture_enabled, sante_enabled, finances_enabled
-      from app_settings where id = 1
+      select * from app_settings where id = 1
     `;
     const data = rows[0] as
       | {
@@ -59,6 +59,7 @@ export async function getAppSettings(): Promise<AppSettings> {
           voiture_enabled: boolean;
           sante_enabled: boolean;
           finances_enabled: boolean;
+          cadeaux_enabled?: boolean;
         }
       | undefined;
     if (!data) return DEFAULT_APP_SETTINGS;
@@ -68,6 +69,7 @@ export async function getAppSettings(): Promise<AppSettings> {
       voitureEnabled: data.voiture_enabled,
       santeEnabled: data.sante_enabled,
       financesEnabled: data.finances_enabled,
+      cadeauxEnabled: data.cadeaux_enabled ?? true,
     };
   } catch (e) {
     console.error("getAppSettings:", e instanceof Error ? e.message : e);
@@ -239,7 +241,11 @@ export async function getTasks(userId: string): Promise<Task[]> {
     sql`select * from tasks order by due_at asc nulls last`,
     getAppSettings(),
   ]);
-  const disabledCategories = new Set<string>(AGENDA_KEYS.filter((key) => !settings[AGENDA_INFO[key].settingsKey]));
+  // Cadeaux fait exception : la catégorie existait avant l'agenda, ses tâches
+  // saisies à la main restent visibles quand il est désactivé.
+  const disabledCategories = new Set<string>(
+    AGENDA_KEYS.filter((key) => key !== "cadeaux" && !settings[AGENDA_INFO[key].settingsKey])
+  );
 
   const tasks = await attachRelations(rows as unknown as TaskBaseRow[]);
   return tasks.filter((t) => canView(t, userId) && !disabledCategories.has(t.category));
@@ -442,7 +448,7 @@ export async function getUserActiveDays(userId: string, sinceIso: string): Promi
 export async function getMyNotifications(userId: string, limit = 30): Promise<NotificationItem[]> {
   try {
     const rows = await sql`
-      select n.id, n.type, n.task_id, n.title, n.body, n.read_at, n.created_at
+      select n.*
       from notifications n
       left join tasks t on t.id = n.task_id
       where n.user_id = ${userId} and n.read_at is null

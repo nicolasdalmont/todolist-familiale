@@ -31,7 +31,8 @@ export function BottomNav({ showAgendas }: { showAgendas: boolean }) {
               pathname.startsWith("/jardin") ||
               pathname.startsWith("/voiture") ||
               pathname.startsWith("/sante") ||
-              pathname.startsWith("/finances"),
+              pathname.startsWith("/finances") ||
+              pathname.startsWith("/cadeaux"),
           },
         ]
       : []),

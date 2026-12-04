@@ -1,5 +1,6 @@
 import { sql } from "./db";
-import type { GiftComment, GiftEntry, GiftEvent, GiftEventDetail, GiftIdea, GiftPerson } from "./types";
+import { giftProgress } from "./gifts";
+import type { GiftComment, GiftEntry, GiftEvent, GiftEventDetail, GiftIdea, GiftPerson, GiftStatus } from "./types";
 
 // Lectures de l'onglet Cadeaux (migration 013). Confidentialité : un
 // événement n'est renvoyé qu'à son créateur et à ses membres, et toute
@@ -15,11 +16,7 @@ export async function getGiftEvents(userId: string): Promise<GiftEvent[]> {
            (select count(*)::int from gift_entries en
              where en.event_id = e.id
                and not exists (select 1 from gift_entry_hidden h where h.entry_id = en.id and h.user_id = ${userId})
-           ) as entry_count,
-           (select count(*)::int from gift_ideas g join gift_entries en on en.id = g.entry_id
-             where en.event_id = e.id
-               and not exists (select 1 from gift_entry_hidden h where h.entry_id = en.id and h.user_id = ${userId})
-           ) as gift_count
+           ) as entry_count
     from gift_events e
     join users o on o.id = e.created_by
     left join gift_event_members m on m.event_id = e.id and m.user_id = ${userId}
@@ -34,7 +31,6 @@ export async function getGiftEvents(userId: string): Promise<GiftEvent[]> {
     owner_color: string;
     my_role: GiftEvent["myRole"];
     entry_count: number;
-    gift_count: number;
   }>;
   if (rows.length === 0) return [];
 
@@ -47,6 +43,16 @@ export async function getGiftEvents(userId: string): Promise<GiftEvent[]> {
     order by u.name
   `) as Array<{ event_id: string; role: "viewer" | "collab" } & GiftPerson>;
 
+  // Cadeaux par événement et statut, hors entrées masquées à userId.
+  const statusRows = (await sql`
+    select en.event_id, g.status, count(*)::int as n
+    from gift_ideas g
+    join gift_entries en on en.id = g.entry_id
+    where en.event_id = any(${ids}::uuid[])
+      and not exists (select 1 from gift_entry_hidden h where h.entry_id = en.id and h.user_id = ${userId})
+    group by en.event_id, g.status
+  `) as Array<{ event_id: string; status: GiftStatus; n: number }>;
+
   return rows.map((r) => ({
     id: r.id,
     name: r.name,
@@ -57,7 +63,8 @@ export async function getGiftEvents(userId: string): Promise<GiftEvent[]> {
       .filter((m) => m.event_id === r.id)
       .map((m) => ({ id: m.id, name: m.name, color: m.color, role: m.role })),
     entryCount: r.entry_count,
-    giftCount: r.gift_count,
+    giftCount: statusRows.filter((s) => s.event_id === r.id).reduce((sum, s) => sum + s.n, 0),
+    progress: giftProgress(statusRows.filter((s) => s.event_id === r.id)),
   }));
 }
 

@@ -42,7 +42,8 @@ export default async function CadeauxEventPage({ params }: { params: { id: strin
           </div>
           <HelpButton title="Événement cadeaux">
             <ul>
-              <li>Une entrée désigne une personne, un cadeau commun… et regroupe ses idées de cadeau.</li>
+              <li>Une entrée désigne une personne, un cadeau commun… et regroupe ses idées de cadeau. Touche-la pour voir le détail.</li>
+              <li>La barre montre les cadeaux achetés (vert), commandés (bleu) et à acheter ou commander (orange).</li>
               <li>
                 <strong>Masquer à</strong> : les personnes choisies ne voient rien de l&apos;entrée. Seul son
                 créateur règle ce masquage.

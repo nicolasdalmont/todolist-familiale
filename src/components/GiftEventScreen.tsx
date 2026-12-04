@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useTransition, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
+import { useRef, useState, useTransition, type FormEvent } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { GiftEntry, GiftEventDetail, GiftIdea, GiftPerson, GiftStatus } from "@/lib/types";
 import {
   addGiftCommentAction,
@@ -15,7 +15,7 @@ import {
   updateGiftEntryAction,
 } from "@/lib/gift-actions";
 import { canManageGifts } from "@/lib/gift-access";
-import { GIFT_ROLE_LABELS, GIFT_STATUSES, GIFT_STATUS_LABELS, GIFT_STATUS_STYLES } from "@/lib/gifts";
+import { GIFT_ROLE_LABELS, GIFT_STATUSES, GIFT_STATUS_LABELS, GIFT_STATUS_STYLES, giftProgress } from "@/lib/gifts";
 import { useToast } from "@/components/Toast";
 import { Avatar } from "@/components/Avatar";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -23,6 +23,8 @@ import { EmptyState } from "@/components/EmptyState";
 import { Time } from "@/components/Time";
 import { GiftEventForm } from "@/components/GiftEventForm";
 import { GiftEntryForm } from "@/components/GiftEntryForm";
+import { GiftProgressBar } from "@/components/GiftProgressBar";
+import { Modal } from "@/components/Modal";
 import { IconChat, IconLock, IconPencil, IconPlus, IconTrash, IconX } from "@/components/Icons";
 
 type ActionResult = { error?: string };
@@ -165,13 +167,46 @@ function QuickAdd({
   );
 }
 
-function EntryCard({
+// Ligne de la liste : résumé de l'entrée, le détail s'ouvre en popup.
+function EntryRow({ entry, family, onOpen }: { entry: GiftEntry; family: GiftPerson[]; onOpen: () => void }) {
+  const linked = family.find((p) => p.id === entry.linkedUserId);
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      aria-haspopup="dialog"
+      className="flex w-full flex-col gap-2.5 rounded-2xl border border-line bg-surface p-3.5 text-left shadow-sm hover:border-brand/50"
+    >
+      <span className="flex w-full items-center gap-2">
+        {linked ? <Avatar profile={linked} size="sm" /> : null}
+        <span className="min-w-0 flex-1 break-words text-[14.5px] font-extrabold">{entry.label}</span>
+        {entry.hiddenFrom.length > 0 ? (
+          <span className="shrink-0 text-ink-muted" title="Entrée masquée">
+            <IconLock className="h-3.5 w-3.5" />
+            <span className="sr-only">Entrée masquée</span>
+          </span>
+        ) : null}
+        {entry.comments.length > 0 ? (
+          <span className="flex shrink-0 items-center gap-1 text-[12px] text-ink-muted">
+            <IconChat className="h-3.5 w-3.5" /> {entry.comments.length}
+            <span className="sr-only">commentaire(s)</span>
+          </span>
+        ) : null}
+      </span>
+      <GiftProgressBar progress={giftProgress(entry.gifts)} />
+    </button>
+  );
+}
+
+function EntryDetail({
   entry,
   event,
   family,
   currentUserId,
   run,
   isPending,
+  onClose,
+  onDeleted,
 }: {
   entry: GiftEntry;
   event: GiftEventDetail;
@@ -179,6 +214,8 @@ function EntryCard({
   currentUserId: string;
   run: Run;
   isPending: boolean;
+  onClose: () => void;
+  onDeleted: () => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -221,7 +258,7 @@ function EntryCard({
           onCancel={() => setConfirmDelete(false)}
           onConfirm={() => {
             setConfirmDelete(false);
-            run(() => deleteGiftEntryAction(entry.id));
+            run(() => deleteGiftEntryAction(entry.id), onDeleted);
           }}
         />
       </div>
@@ -229,16 +266,20 @@ function EntryCard({
   }
 
   return (
-    <article className="flex flex-col gap-2.5 rounded-2xl border border-line bg-surface p-3.5 shadow-sm">
+    <div className="flex flex-col gap-2.5">
       <div className="flex items-center gap-2">
         {linked ? <Avatar profile={linked} size="sm" /> : null}
-        <h3 className="min-w-0 flex-1 break-words text-[14.5px] font-extrabold">{entry.label}</h3>
+        <h3 className="min-w-0 flex-1 break-words text-[16px] font-extrabold">{entry.label}</h3>
         {canManage ? (
           <button type="button" onClick={() => setEditing(true)} aria-label={`Modifier ${entry.label}`} className={iconButton}>
             <IconPencil className="h-4 w-4" />
           </button>
         ) : null}
+        <button type="button" onClick={onClose} aria-label="Fermer" className={iconButton}>
+          <IconX className="h-4 w-4" />
+        </button>
       </div>
+      <GiftProgressBar progress={giftProgress(entry.gifts)} />
       {hidden.length > 0 ? (
         <p className="flex items-center gap-1.5 text-[12px] text-ink-muted">
           <IconLock className="h-3.5 w-3.5" /> Masquée à {hidden.map((p) => p.name).join(", ")}
@@ -292,7 +333,7 @@ function EntryCard({
           onAdd={(value, reset) => run(() => addGiftCommentAction(entry.id, value), reset)}
         />
       </div>
-    </article>
+    </div>
   );
 }
 
@@ -312,6 +353,30 @@ export function GiftEventScreen({
   const [addingEntry, setAddingEntry] = useState(false);
   const canManage = canManageGifts(event.myRole);
   const participantIds = new Set([event.owner.id, ...event.members.map((m) => m.id)]);
+
+  // L'entrée ouverte vit dans l'URL (?entree=…) : elle survit aux
+  // router.refresh() et le bouton « retour » du téléphone ferme la popup.
+  // L'API History évite de relire le serveur à chaque ouverture.
+  const pathname = usePathname();
+  const openId = useSearchParams().get("entree");
+  const openEntry = event.entries.find((e) => e.id === openId);
+  const pushed = useRef(false);
+
+  function showEntry(id: string) {
+    window.history.pushState(null, "", `${pathname}?entree=${id}`);
+    pushed.current = true;
+  }
+
+  function forgetEntry() {
+    pushed.current = false;
+    window.history.replaceState(null, "", pathname);
+  }
+
+  function closeEntry() {
+    if (!pushed.current) return forgetEntry();
+    pushed.current = false;
+    window.history.back();
+  }
 
   const run: Run = (action, onSuccess) => {
     startTransition(async () => {
@@ -378,18 +443,28 @@ export function GiftEventScreen({
       {event.entries.length === 0 ? (
         <EmptyState>Aucune entrée pour l&apos;instant.</EmptyState>
       ) : (
-        event.entries.map((entry) => (
-          <EntryCard
-            key={entry.id}
-            entry={entry}
+        <div className="flex flex-col gap-2.5">
+          {event.entries.map((entry) => (
+            <EntryRow key={entry.id} entry={entry} family={family} onOpen={() => showEntry(entry.id)} />
+          ))}
+        </div>
+      )}
+
+      {openEntry ? (
+        <Modal label={openEntry.label} onClose={closeEntry}>
+          <EntryDetail
+            key={openEntry.id}
+            entry={openEntry}
             event={event}
             family={family}
             currentUserId={currentUserId}
             run={run}
             isPending={isPending}
+            onClose={closeEntry}
+            onDeleted={forgetEntry}
           />
-        ))
-      )}
+        </Modal>
+      ) : null}
     </div>
   );
 }

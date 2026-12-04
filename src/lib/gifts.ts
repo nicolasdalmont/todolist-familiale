@@ -1,4 +1,4 @@
-import type { GiftEventRole, GiftStatus } from "./types";
+import type { GiftEventRole, GiftProgress, GiftStatus } from "./types";
 
 // Constantes de l'onglet Cadeaux, partagées entre serveur et client (aucun
 // import de db.ts ici).
@@ -38,3 +38,16 @@ export const GIFT_ROLE_LABELS: Record<GiftEventRole, string> = {
   collab: "Collab",
   viewer: "Partage",
 };
+
+// `n` permet de passer des comptages déjà regroupés par statut.
+export function giftProgress(gifts: Array<{ status: GiftStatus; n?: number }>): GiftProgress {
+  const progress: GiftProgress = { total: 0, bought: 0, ordered: 0, toGet: 0 };
+  for (const { status, n = 1 } of gifts) {
+    if (status === "abandoned") continue;
+    progress.total += n;
+    if (status === "bought" || status === "received") progress.bought += n;
+    else if (status === "ordered") progress.ordered += n;
+    else if (status === "to_buy" || status === "to_order") progress.toGet += n;
+  }
+  return progress;
+}

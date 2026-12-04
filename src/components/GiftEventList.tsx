@@ -8,6 +8,7 @@ import { dateKeyFromDate, formatDateOnly } from "@/lib/format";
 import { Avatar } from "@/components/Avatar";
 import { EmptyState } from "@/components/EmptyState";
 import { GiftEventForm } from "@/components/GiftEventForm";
+import { GiftProgressBar } from "@/components/GiftProgressBar";
 import { IconPlus } from "@/components/Icons";
 
 function plural(n: number, word: string): string {
@@ -24,6 +25,7 @@ function EventCard({ event }: { event: GiftEvent }) {
         <p className="min-w-0 text-[14.5px] font-bold text-ink">{event.name}</p>
         <span className="shrink-0 text-[12px] font-semibold text-ink-muted">{formatDateOnly(event.eventDate)}</span>
       </div>
+      <GiftProgressBar progress={event.progress} className="mt-2.5" />
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
         <p className="text-[12px] text-ink-muted">
           {plural(event.entryCount, "entrée")} · {plural(event.giftCount, "cadeau")} · {GIFT_ROLE_LABELS[event.myRole]}

@@ -303,6 +303,14 @@ export type GiftMemberRole = "viewer" | "collab";
 export type GiftEventRole = "owner" | GiftMemberRole;
 export type GiftPerson = Pick<Profile, "id" | "name" | "color">;
 
+// Avancement des achats ; les cadeaux abandonnés n'y comptent pas.
+export interface GiftProgress {
+  total: number;
+  bought: number; // acheté ou reçu
+  ordered: number; // commandé, pas encore reçu
+  toGet: number; // à acheter ou à commander
+}
+
 export interface GiftEvent {
   id: string;
   name: string;
@@ -313,6 +321,7 @@ export interface GiftEvent {
   // Compteurs limités aux entrées visibles par l'utilisateur courant.
   entryCount: number;
   giftCount: number;
+  progress: GiftProgress;
 }
 
 export interface GiftIdea {

@@ -36,6 +36,7 @@ drop table if exists public.gift_ideas cascade;
 drop table if exists public.gift_entry_hidden cascade;
 drop table if exists public.gift_entries cascade;
 drop table if exists public.gift_event_members cascade;
+drop table if exists public.gift_event_tags cascade;
 drop table if exists public.gift_events cascade;
 drop table if exists public.ideas cascade;
 drop table if exists public.push_subscriptions cascade;
@@ -381,6 +382,13 @@ create table if not exists public.gift_events (
   recurrence text not null default 'none' check (recurrence in ('none', 'monthly', 'yearly')),
   recurrence_anchor date,
   renewed_at timestamptz
+);
+
+-- Tags d'un événement, reportés sur ses tâches d'achat (migration 015).
+create table if not exists public.gift_event_tags (
+  event_id uuid not null references public.gift_events(id) on delete cascade,
+  tag_id uuid not null references public.tags(id) on delete cascade,
+  primary key (event_id, tag_id)
 );
 
 -- Personnes avec qui l'événement est partagé (le créateur n'y figure pas) :

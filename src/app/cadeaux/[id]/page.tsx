@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
-import { getAppSettings, getProfiles } from "@/lib/queries";
+import { getAppSettings, getProfiles, getTags } from "@/lib/queries";
 import { getGiftEvent } from "@/lib/gift-queries";
 import { isAgendaEnabled } from "@/lib/agendas";
-import { formatDateOnly } from "@/lib/format";
-import { GIFT_RECURRENCE_LABELS } from "@/lib/gifts";
+import { dateKeyFromDate, formatDateOnly } from "@/lib/format";
+import { GIFT_RECURRENCE_LABELS, countdownLabel } from "@/lib/gifts";
 import { Topbar } from "@/components/Topbar";
 import { HelpButton } from "@/components/HelpButton";
 import { GiftEventScreen } from "@/components/GiftEventScreen";
@@ -22,6 +22,9 @@ export default async function CadeauxEventPage({ params }: { params: { id: strin
   const event = await getGiftEvent(params.id, profile.id);
   if (!event) notFound();
   const family = (await getProfiles()).map(({ id, name, color }) => ({ id, name, color }));
+
+  const tags = (await getTags()).map((t) => t.name);
+  const countdown = countdownLabel(event.eventDate, dateKeyFromDate(new Date()));
 
   return (
     <div className="min-h-dvh bg-paper">
@@ -40,6 +43,7 @@ export default async function CadeauxEventPage({ params }: { params: { id: strin
               <h2 className="truncate text-lg font-extrabold">{event.name}</h2>
               <p className="text-[12.5px] text-ink-muted">
                 {formatDateOnly(event.eventDate)}
+                {countdown ? ` · ${countdown}` : ""}
                 {event.recurrence !== "none" && !event.renewed ? ` · ${GIFT_RECURRENCE_LABELS[event.recurrence]}` : ""}
               </p>
             </div>
@@ -57,12 +61,14 @@ export default async function CadeauxEventPage({ params }: { params: { id: strin
                 « À acheter » ou « à commander » crée une tâche avec un porteur ; la terminer marque le cadeau acheté
                 ou commandé.
               </li>
+              <li>Le crayon d&apos;un cadeau permet d&apos;ajouter un lien web et un prix ; les totaux se calculent seuls.</li>
+              <li>Les tags de l&apos;événement sont ajoutés à ses tâches d&apos;achat.</li>
               <li>Toute personne qui voit une entrée peut la commenter.</li>
             </ul>
           </HelpButton>
         </div>
 
-        <GiftEventScreen event={event} family={family} currentUserId={profile.id} />
+        <GiftEventScreen event={event} family={family} currentUserId={profile.id} allTags={tags} />
       </main>
     </div>
   );

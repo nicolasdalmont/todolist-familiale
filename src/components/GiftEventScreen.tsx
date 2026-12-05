@@ -16,7 +16,7 @@ import {
   updateGiftEntryAction,
 } from "@/lib/gift-actions";
 import { canManageGifts } from "@/lib/gift-access";
-import { GIFT_ROLE_LABELS, GIFT_STATUSES, GIFT_STATUS_LABELS, GIFT_STATUS_STYLES, giftProgress, suggestedGiftDueDate } from "@/lib/gifts";
+import { GIFT_ROLE_LABELS, GIFT_STATUSES, GIFT_STATUS_LABELS, GIFT_STATUS_STYLES, formatPrice, giftProgress, suggestedGiftDueDate } from "@/lib/gifts";
 import { dateKeyFromDate, dateKeyFromIso, formatDateOnly } from "@/lib/format";
 import { GiftTaskForm } from "@/components/GiftTaskForm";
 import { useToast } from "@/components/Toast";
@@ -59,6 +59,8 @@ function GiftRow({
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(gift.title);
   const [note, setNote] = useState(gift.note);
+  const [url, setUrl] = useState(gift.url ?? "");
+  const [price, setPrice] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const toGet = gift.status === "to_buy" || gift.status === "to_order";
@@ -74,13 +76,15 @@ function GiftRow({
   function startEditing() {
     setTitle(gift.title);
     setNote(gift.note);
+    setUrl(gift.url ?? "");
+    setPrice(gift.price === null ? "" : gift.price.toFixed(2).replace(".", ","));
     setEditing(true);
   }
 
   function save(e: FormEvent) {
     e.preventDefault();
     run(
-      () => updateGiftAction(gift.id, title, note),
+      () => updateGiftAction(gift.id, { title, note, url, price }),
       () => setEditing(false)
     );
   }
@@ -98,6 +102,27 @@ function GiftRow({
           maxLength={2000}
           className={`${field} resize-y`}
         />
+        <div className="flex gap-2">
+          <input
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            aria-label="Lien web"
+            placeholder="Lien web"
+            inputMode="url"
+            autoCapitalize="none"
+            maxLength={2000}
+            className={`${field} min-w-0 flex-1`}
+          />
+          <input
+            value={price}
+            onChange={(e) => setPrice(e.target.value)}
+            aria-label="Prix en euros"
+            placeholder="Prix €"
+            inputMode="decimal"
+            maxLength={12}
+            className={`${field} !w-24 shrink-0`}
+          />
+        </div>
         <div className="flex items-center justify-between gap-2">
           <button
             type="button"
@@ -163,6 +188,16 @@ function GiftRow({
           </span>
         )}
       </div>
+      {gift.price !== null || gift.url ? (
+        <p className="mt-1 flex flex-wrap items-center gap-x-2 text-[12.5px] text-ink-muted">
+          {gift.price !== null ? <span className="font-semibold">{formatPrice(gift.price)}</span> : null}
+          {gift.url ? (
+            <a href={gift.url} target="_blank" rel="noopener noreferrer" className="font-bold text-brand underline">
+              Voir l&apos;article
+            </a>
+          ) : null}
+        </p>
+      ) : null}
       {gift.note ? <p className="mt-1 whitespace-pre-wrap break-words text-[12.5px] text-ink-muted">{gift.note}</p> : null}
       {gift.task ? (
         <p className="mt-1 flex flex-wrap items-center gap-x-2 text-[12px] text-ink-muted">
@@ -420,10 +455,12 @@ export function GiftEventScreen({
   event,
   family,
   currentUserId,
+  allTags,
 }: {
   event: GiftEventDetail;
   family: GiftPerson[];
   currentUserId: string;
+  allTags: string[];
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -475,6 +512,7 @@ export function GiftEventScreen({
         <GiftEventForm
           event={event}
           others={family.filter((p) => p.id !== event.owner.id)}
+          allTags={allTags}
           onClose={() => setEditingEvent(false)}
         />
       ) : (
@@ -485,6 +523,9 @@ export function GiftEventScreen({
               {p.name} · {GIFT_ROLE_LABELS[p.role]}
             </span>
           ))}
+          {event.tags.length > 0 ? (
+            <span className="text-[12.5px] text-ink-muted">{event.tags.map((t) => `#${t}`).join(" ")}</span>
+          ) : null}
           {event.myRole === "owner" ? (
             <button type="button" onClick={() => setEditingEvent(true)} className="text-[12.5px] font-bold text-brand underline">
               Modifier

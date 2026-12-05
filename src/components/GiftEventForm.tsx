@@ -8,6 +8,7 @@ import { GIFT_RECURRENCES, GIFT_RECURRENCE_LABELS } from "@/lib/gifts";
 import { useToast } from "@/components/Toast";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Avatar } from "@/components/Avatar";
+import { TagPicker } from "@/components/TagPicker";
 
 const ROLE_OPTIONS: { value: GiftMemberRole | ""; label: string }[] = [
   { value: "", label: "Non" },
@@ -16,13 +17,15 @@ const ROLE_OPTIONS: { value: GiftMemberRole | ""; label: string }[] = [
 ];
 
 // Création (sans `event`) ou modification d'un événement par son créateur :
-// nom, date, récurrence et niveau de partage de chaque membre de la famille.
+// nom, date, récurrence, tags et niveau de partage de chaque membre de la famille.
 export function GiftEventForm({
   event,
   others,
+  allTags,
   onClose,
 }: {
   event?: GiftEvent;
+  allTags: string[];
   others: GiftPerson[]; // toute la famille sauf le créateur de l'événement
   onClose: () => void;
 }) {
@@ -32,6 +35,7 @@ export function GiftEventForm({
   const [name, setName] = useState(event?.name ?? "");
   const [date, setDate] = useState(event?.eventDate ?? "");
   const [recurrence, setRecurrence] = useState<GiftRecurrence>(event?.recurrence ?? "none");
+  const [tags, setTags] = useState<string[]>(event?.tags ?? []);
   const [roles, setRoles] = useState<Record<string, GiftMemberRole | "">>(() =>
     Object.fromEntries((event?.members ?? []).map((m) => [m.id, m.role]))
   );
@@ -47,6 +51,7 @@ export function GiftEventForm({
     fd.set("name", name);
     fd.set("eventDate", date);
     fd.set("recurrence", recurrence);
+    tags.forEach((t) => fd.append("tags", t));
     for (const [id, role] of Object.entries(roles)) if (role) fd.set(`role-${id}`, role);
     startTransition(async () => {
       const res = event ? await updateGiftEventAction(event.id, fd) : await createGiftEventAction(fd);
@@ -123,6 +128,14 @@ export function GiftEventForm({
           ) : null}
         </label>
       )}
+
+      <fieldset>
+        <legend className="mb-1 text-[12.5px] font-bold">Tags</legend>
+        <p className="mb-2 text-[12px] text-ink-muted">
+          Ajoutés aux tâches d&apos;achat de cet événement. La liste des tags est visible par toute la famille.
+        </p>
+        <TagPicker allTags={allTags} defaultSelected={event?.tags ?? []} onChange={setTags} />
+      </fieldset>
 
       {others.length > 0 ? (
         <fieldset className="flex flex-col gap-2">

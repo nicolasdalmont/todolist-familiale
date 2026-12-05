@@ -48,13 +48,21 @@ export async function getGiftEvents(userId: string): Promise<GiftEvent[]> {
 
   // Cadeaux par événement et statut, hors entrées masquées à userId.
   const statusRows = (await sql`
-    select en.event_id, g.status, count(*)::int as n
+    select en.event_id, g.status, count(*)::int as n, coalesce(sum(g.price), 0)::float8 as price
     from gift_ideas g
     join gift_entries en on en.id = g.entry_id
     where en.event_id = any(${ids}::uuid[])
       and not exists (select 1 from gift_entry_hidden h where h.entry_id = en.id and h.user_id = ${userId})
     group by en.event_id, g.status
-  `) as Array<{ event_id: string; status: GiftStatus; n: number }>;
+  `) as Array<{ event_id: string; status: GiftStatus; n: number; price: number }>;
+
+  const tagRows = (await sql`
+    select et.event_id, t.name
+    from gift_event_tags et
+    join tags t on t.id = et.tag_id
+    where et.event_id = any(${ids}::uuid[])
+    order by t.name
+  `) as Array<{ event_id: string; name: string }>;
 
   return rows.map((r) => ({
     id: r.id,
@@ -68,6 +76,7 @@ export async function getGiftEvents(userId: string): Promise<GiftEvent[]> {
       .filter((m) => m.event_id === r.id)
       .map((m) => ({ id: m.id, name: m.name, color: m.color, role: m.role })),
     entryCount: r.entry_count,
+    tags: tagRows.filter((t) => t.event_id === r.id).map((t) => t.name),
     giftCount: statusRows.filter((s) => s.event_id === r.id).reduce((sum, s) => sum + s.n, 0),
     progress: giftProgress(statusRows.filter((s) => s.event_id === r.id)),
   }));
@@ -91,7 +100,7 @@ export async function getGiftEvent(eventId: string, userId: string): Promise<Gif
   const [hiddenRows, giftRows, commentRows, taskRows] = await Promise.all([
     sql`select entry_id, user_id from gift_entry_hidden where entry_id = any(${ids}::uuid[])`,
     sql`
-      select id, entry_id, title, status, note from gift_ideas
+      select id, entry_id, title, status, note, url, price::float8 as price from gift_ideas
       where entry_id = any(${ids}::uuid[])
       order by created_at
     `,
@@ -126,7 +135,7 @@ export async function getGiftEvent(eventId: string, userId: string): Promise<Gif
       .map((h) => h.user_id),
     gifts: (giftRows as Array<GiftIdea & { entry_id: string }>)
       .filter((g) => g.entry_id === r.id)
-      .map((g) => ({ id: g.id, title: g.title, status: g.status, note: g.note, task: openTasks.get(g.id) ?? null })),
+      .map((g) => ({ id: g.id, title: g.title, status: g.status, note: g.note, url: g.url, price: g.price, task: openTasks.get(g.id) ?? null })),
     comments: (
       commentRows as Array<{
         id: string;

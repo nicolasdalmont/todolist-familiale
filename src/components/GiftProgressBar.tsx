@@ -1,10 +1,11 @@
 import type { GiftProgress } from "@/lib/types";
+import { formatPrice } from "@/lib/gifts";
 
 // Barre d'avancement des achats d'une entrée ou d'un événement, aux
 // couleurs des statuts (voir GIFT_STATUS_STYLES) ; le fond restant
 // correspond aux simples idées.
 export function GiftProgressBar({ progress, className = "" }: { progress: GiftProgress; className?: string }) {
-  const { total, bought, ordered, toGet } = progress;
+  const { total, bought, ordered, toGet, amount, spent } = progress;
   const width = (n: number) => ({ width: `${total ? (n / total) * 100 : 0}%` });
   const label = total
     ? [
@@ -32,6 +33,11 @@ export function GiftProgressBar({ progress, className = "" }: { progress: GiftPr
         <span className="bg-amber-400" style={width(toGet)} />
       </span>
       <span className="text-[12px] text-ink-muted">{label}</span>
+      {amount > 0 ? (
+        <span className="text-[12px] font-semibold text-ink-muted">
+          Total {formatPrice(amount)} · {formatPrice(spent)} engagés
+        </span>
+      ) : null}
     </span>
   );
 }

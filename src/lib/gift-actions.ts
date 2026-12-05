@@ -6,8 +6,10 @@ import { sql } from "@/lib/db";
 import { getSessionUserId } from "@/lib/auth";
 import { actorName, notifyUser } from "@/lib/notifications";
 import { canManageGifts } from "@/lib/gift-access";
+import { upsertTagIds } from "@/lib/queries";
 import { GIFT_RECURRENCES, GIFT_STATUSES } from "@/lib/gifts";
 import {
+  applyEventTagChanges,
   completeOpenGiftTask,
   createGiftTask,
   deleteOpenGiftTask,
@@ -48,6 +50,9 @@ async function attempt(work: () => Promise<Result>): Promise<Result> {
     return result;
   } catch (e) {
     const code = (e as { code?: string } | null)?.code;
+    if (code === "42P01" && String((e as Error).message).includes("gift_event_tags")) {
+      return { error: "Applique d'abord la migration 015_gift_event_tags.sql sur Neon." };
+    }
     if (code === "42P01") return { error: "Applique d'abord la migration 013_gifts.sql sur Neon." };
     if (code === "42703") return { error: "Applique d'abord la migration 014_gift_event_recurrence.sql sur Neon." };
     console.error("gift-actions:", e instanceof Error ? e.message : e);
@@ -125,6 +130,10 @@ function parseMembers(formData: FormData, ownerId: string) {
   return { ids, roles };
 }
 
+function insertEventTags(eventId: string, tagIds: string[]) {
+  return sql`insert into gift_event_tags (event_id, tag_id) select ${eventId}, unnest(${tagIds}::uuid[])`;
+}
+
 function insertMembers(eventId: string, ids: string[], roles: string[]) {
   return sql`
     insert into gift_event_members (event_id, user_id, role)
@@ -155,10 +164,12 @@ export async function createGiftEventAction(formData: FormData): Promise<Result>
   const eventId = crypto.randomUUID();
 
   return attempt(async () => {
+    const tagIds = await upsertTagIds(formData.getAll("tags").map(String));
     await sql.transaction([
       sql`insert into gift_events (id, name, event_date, created_by, recurrence)
           values (${eventId}, ${event.name}, ${event.date}, ${userId}, ${event.recurrence})`,
       insertMembers(eventId, ids, roles),
+      insertEventTags(eventId, tagIds),
     ]);
     await notifyShared(eventId, userId, event.name, ids);
     return { ok: true, id: eventId };
@@ -196,6 +207,9 @@ export async function updateGiftEventAction(eventId: string, formData: FormData)
     if (blocked) return blocked;
     const nameRows = await sql`select name from gift_events where id = ${eventId}`;
     const renamed = (nameRows[0] as { name: string }).name !== event.name;
+    const tagIds = await upsertTagIds(formData.getAll("tags").map(String));
+    const tagRows = await sql`select tag_id from gift_event_tags where event_id = ${eventId}`;
+    const previousTags = (tagRows as { tag_id: string }[]).map((r) => r.tag_id);
 
     await sql.transaction([
       // Changer la date fait repartir la série de la nouvelle date. Une
@@ -215,7 +229,14 @@ export async function updateGiftEventAction(eventId: string, formData: FormData)
       sql`update gift_entries set created_by = ${userId}
           where event_id = ${eventId} and created_by = any(${removed}::uuid[])`,
       sql`delete from notifications where gift_event_id = ${eventId} and user_id = any(${removed}::uuid[])`,
+      sql`delete from gift_event_tags where event_id = ${eventId}`,
+      insertEventTags(eventId, tagIds),
     ]);
+    await applyEventTagChanges(
+      eventId,
+      tagIds.filter((id) => !previousTags.includes(id)),
+      previousTags.filter((id) => !tagIds.includes(id))
+    );
 
     await syncGiftTaskAccess(eventId);
     if (renamed) await retitleGiftTasks({ eventId });
@@ -349,18 +370,44 @@ export async function createGiftAction(entryId: string, rawTitle: string): Promi
   });
 }
 
-export async function updateGiftAction(giftId: string, rawTitle: string, rawNote: string): Promise<Result> {
+// Lien vers l'article : http(s) uniquement (un lien « javascript: » serait
+// exécuté au clic) ; « https:// » est ajouté s'il manque.
+function parseLink(raw: string): string | null | undefined {
+  const value = raw.trim();
+  if (!value) return null;
+  try {
+    const url = new URL(/^[a-z][a-z0-9+.-]*:/i.test(value) ? value : `https://${value}`);
+    return (url.protocol === "http:" || url.protocol === "https:") && url.href.length <= 2000 ? url.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function parsePrice(raw: string): number | null | undefined {
+  const value = raw.replace(/[\s€]/g, "").replace(",", ".");
+  if (!value) return null;
+  return /^\d{1,7}(\.\d{1,2})?$/.test(value) ? Number(value) : undefined;
+}
+
+export async function updateGiftAction(
+  giftId: string,
+  input: { title: string; note: string; url: string; price: string }
+): Promise<Result> {
   const userId = await requireUserId();
-  const title = rawTitle.trim();
-  const note = rawNote.trim();
+  const title = input.title.trim();
+  const note = input.note.trim();
   if (!title) return { error: "Décris le cadeau." };
   if (title.length > 200 || note.length > 2000) return { error: "Ce texte est trop long." };
+  const url = parseLink(input.url);
+  if (url === undefined) return { error: "Ce lien n'est pas une adresse web valide." };
+  const price = parsePrice(input.price);
+  if (price === undefined) return { error: "Ce prix n'est pas valide (ex. 24,90)." };
 
   return attempt(async () => {
     const access = await getGiftAccess(giftId, userId);
     if (!access) return NOT_FOUND;
     if (!canManageGifts(access.role)) return FORBIDDEN;
-    await sql`update gift_ideas set title = ${title}, note = ${note} where id = ${giftId}`;
+    await sql`update gift_ideas set title = ${title}, note = ${note}, url = ${url}, price = ${price} where id = ${giftId}`;
     if (access.title !== title) await retitleGiftTasks({ giftId });
     return { ok: true };
   });

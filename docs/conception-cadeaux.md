@@ -111,7 +111,11 @@ terminées), `notifications.gift_event_id` (cascade),
   `gift_idea_id`, pas toute la catégorie `cadeaux`.
 
 ### Lot 3 — Confort
-- Lien web, prix, total par événement, compte à rebours « J-12 ».
+- Lien web (http/https), prix, total et montant engagé par événement et par
+  entrée (hors abandonnés), compte à rebours « J-12 ».
+- Tags d'événement (migration `015_gift_event_tags.sql`), réglés par le
+  créateur et reportés sur ses tâches d'achat, existantes comprises ; les
+  tags posés à la main sur une tâche sont conservés.
 
 ## 6. Vérification et mise en production
 

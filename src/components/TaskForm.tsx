@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { createTaskAction, deleteTaskAction, updateTaskAction } from "@/lib/actions";
 import { FormPendingBridge, useGlobalTransition } from "@/components/PendingOverlay";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { SimilarTagsDialog } from "@/components/SimilarTagsDialog";
+import { TagPicker } from "@/components/TagPicker";
 import { setFlash } from "@/components/Toast";
 import { ChecklistFieldEditor } from "@/components/ChecklistFieldEditor";
 import { dueDatePreset, toDatetimeLocalValue, STATUS_LABELS } from "@/lib/format";
@@ -31,47 +31,6 @@ const AGENDA_CATEGORY_INFO: Record<string, { label: string; path: string }> = {
   sante: { label: "Santé", path: "/sante" },
   finances: { label: "Finances", path: "/finances" },
 };
-
-// Distance d'édition (Levenshtein) entre deux tags, pour repérer une
-// orthographe proche ("boulot" / "boulto", "vacance" / "vacances") à la
-// création d'un nouveau tag — voir addNewTag ci-dessous.
-function levenshteinDistance(a: string, b: string): number {
-  const rows = a.length + 1;
-  const cols = b.length + 1;
-  const dp: number[][] = Array.from({ length: rows }, () => new Array(cols).fill(0));
-  for (let i = 0; i < rows; i++) dp[i][0] = i;
-  for (let j = 0; j < cols; j++) dp[0][j] = j;
-  for (let i = 1; i < rows; i++) {
-    for (let j = 1; j < cols; j++) {
-      dp[i][j] =
-        a[i - 1] === b[j - 1]
-          ? dp[i - 1][j - 1]
-          : 1 + Math.min(dp[i - 1][j], dp[i][j - 1], dp[i - 1][j - 1]);
-    }
-  }
-  return dp[rows - 1][cols - 1];
-}
-
-// Seuil toléré selon la longueur du plus court des deux tags comparés : 1
-// caractère d'écart pour un tag court (où un seul caractère change déjà
-// beaucoup le mot), 2 pour un tag plus long (faute de frappe, pluriel...).
-function closeTagThreshold(len: number): number {
-  return len <= 4 ? 1 : 2;
-}
-
-// Renvoie les tags existants à distance tolérée de `name` (faute de frappe,
-// pluriel...), les plus proches d'abord — peut y en avoir plusieurs (ex :
-// "vacance", "vacances" et "vacances2024" tous proches de "vacanse").
-// Plafonné à 5 pour ne pas proposer une liste sans fin.
-function findCloseTags(name: string, existing: string[]): string[] {
-  return existing
-    .filter((candidate) => candidate !== name)
-    .map((candidate) => ({ candidate, distance: levenshteinDistance(name, candidate) }))
-    .filter(({ candidate, distance }) => distance <= closeTagThreshold(Math.min(name.length, candidate.length)))
-    .sort((a, b) => a.distance - b.distance || a.candidate.localeCompare(b.candidate))
-    .slice(0, 5)
-    .map(({ candidate }) => candidate);
-}
 
 export function TaskForm({
   mode,
@@ -101,11 +60,6 @@ export function TaskForm({
     categories.find((c) => c.slug === FALLBACK_CATEGORY_SLUG)?.slug ?? categories[0]?.slug ?? FALLBACK_CATEGORY_SLUG;
   const [category, setCategory] = useState(task?.category ?? defaultCategory);
   const [agendaPrompt, setAgendaPrompt] = useState<{ slug: string; label: string; path: string } | null>(null);
-  // Tag(s) proche(s) détecté(s) à la création d'un nouveau tag (voir
-  // addNewTag) : `input` est ce que l'utilisateur a tapé, `matches` les tags
-  // existants les plus proches (il peut y en avoir plusieurs), proposés en
-  // alternative avant de créer un quasi-doublon.
-  const [similarTagPrompt, setSimilarTagPrompt] = useState<{ input: string; matches: string[] } | null>(null);
   const titleRef = useRef<HTMLInputElement>(null);
   const descriptionRef = useRef<HTMLTextAreaElement>(null);
   const recurrenceIntervalRef = useRef<HTMLInputElement>(null);
@@ -114,10 +68,6 @@ export function TaskForm({
   // renvoie une échéance vide, que les Server Actions traduisent en
   // due_at = null (voir createTaskAction / updateTaskAction, actions.ts).
   const [dueAt, setDueAt] = useState(task ? toDatetimeLocalValue(task.due_at) : "");
-  const [tagOptions, setTagOptions] = useState(() => allTags.map((t) => t.name).sort((a, b) => a.localeCompare(b)));
-  const [selectedTags, setSelectedTags] = useState(() => new Set((task?.tags ?? []).map((t) => t.name)));
-  const [newTag, setNewTag] = useState("");
-
   // Checklist gérée en local jusqu'à l'enregistrement du formulaire (create
   // ET edit) — contrairement aux autres mutations de la tâche, il n'y a pas
   // encore de taskId en création, donc pas d'action serveur immédiate
@@ -148,46 +98,6 @@ export function TaskForm({
   // Tâche générée par un cadeau : catégorie, récurrence et partage sont
   // pilotés par l'onglet Cadeaux (et ignorés côté serveur).
   const fromGift = !!task?.gift_idea_id;
-
-  function toggleTag(name: string) {
-    setSelectedTags((prev) => {
-      const next = new Set(prev);
-      if (next.has(name)) next.delete(name);
-      else next.add(name);
-      return next;
-    });
-  }
-
-  function createNewTag(name: string) {
-    if (!tagOptions.includes(name)) {
-      setTagOptions((prev) => [...prev, name].sort((a, b) => a.localeCompare(b)));
-    }
-    setSelectedTags((prev) => new Set(prev).add(name));
-    setNewTag("");
-  }
-
-  function addNewTag() {
-    // Le # est déjà ajouté à l'affichage (juste en dessous) : on le retire
-    // si l'utilisateur l'a tapé lui-même, pour ne pas se retrouver avec un
-    // tag "##montag".
-    const name = newTag.trim().replace(/^#+/, "").trim().toLowerCase();
-    if (!name) return;
-    // Tag déjà existant (nom exact) : on le sélectionne simplement, pas de
-    // doublon possible (voir aussi upsertTagIds côté serveur).
-    if (tagOptions.includes(name)) {
-      createNewTag(name);
-      return;
-    }
-    // Orthographe proche d'un ou plusieurs tags existants : on prévient
-    // avant de créer un quasi-doublon, plutôt que de laisser la liste
-    // s'éparpiller.
-    const close = findCloseTags(name, tagOptions);
-    if (close.length > 0) {
-      setSimilarTagPrompt({ input: name, matches: close });
-      return;
-    }
-    createNewTag(name);
-  }
 
   // Bascule vers la création d'activité dans l'agenda dédié (Jardin/
   // Voiture/Santé/Finances), en reprenant ce qui a déjà été saisi ici —
@@ -424,48 +334,7 @@ export function TaskForm({
 
       <div className="mb-4">
         <label className="mb-1.5 block text-[13px] font-bold">Tags</label>
-        <div className="flex flex-wrap gap-1.5">
-          {tagOptions.map((name) => (
-            <label key={name} className="cursor-pointer">
-              <input
-                type="checkbox"
-                name="tags"
-                value={name}
-                checked={selectedTags.has(name)}
-                onChange={() => toggleTag(name)}
-                className="peer sr-only"
-              />
-              <span className="inline-flex items-center rounded-full border border-line bg-surface px-3 py-1.5 text-[12.5px] font-semibold text-ink-muted peer-checked:border-brand peer-checked:bg-brand peer-checked:text-white">
-                #{name}
-              </span>
-            </label>
-          ))}
-        </div>
-        <div className="mt-2 flex items-start gap-2">
-          <input
-            type="text"
-            value={newTag}
-            onChange={(e) => setNewTag(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                addNewTag();
-              }
-            }}
-            placeholder="Nouveau tag..."
-            className="flex-1 rounded-xl border border-line px-3 py-2.5 text-[13.5px] outline-none focus:border-brand"
-          />
-          {/* Ajout secondaire dans un champ composite → variante « contour »
-              (audit UX INC-2) ; les ajouts principaux (commentaire,
-              checklist) sont eux en bouton plein. */}
-          <button
-            type="button"
-            onClick={addNewTag}
-            className="shrink-0 rounded-xl border border-line bg-surface px-4 py-2.5 text-[13px] font-bold text-ink-muted"
-          >
-            Ajouter
-          </button>
-        </div>
+        <TagPicker allTags={allTags.map((t) => t.name)} defaultSelected={(task?.tags ?? []).map((t) => t.name)} />
       </div>
 
       {fromGift ? null : (
@@ -568,21 +437,6 @@ export function TaskForm({
           }}
         />
       ) : null}
-
-      <SimilarTagsDialog
-        open={similarTagPrompt !== null}
-        input={similarTagPrompt?.input ?? ""}
-        matches={similarTagPrompt?.matches ?? []}
-        onUseTag={(name) => {
-          createNewTag(name);
-          setSimilarTagPrompt(null);
-        }}
-        onCreateAnyway={() => {
-          if (similarTagPrompt) createNewTag(similarTagPrompt.input);
-          setSimilarTagPrompt(null);
-        }}
-        onCancel={() => setSimilarTagPrompt(null)}
-      />
 
       <ConfirmDialog
         open={agendaPrompt !== null}

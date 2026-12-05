@@ -312,6 +312,8 @@ export interface GiftProgress {
   bought: number; // acheté ou reçu
   ordered: number; // commandé, pas encore reçu
   toGet: number; // à acheter ou à commander
+  amount: number; // total des prix renseignés
+  spent: number; // dont commandé, acheté ou reçu
 }
 
 export interface GiftEvent {
@@ -326,6 +328,7 @@ export interface GiftEvent {
   // Compteurs limités aux entrées visibles par l'utilisateur courant.
   entryCount: number;
   giftCount: number;
+  tags: string[]; // reportés sur les tâches d'achat
   progress: GiftProgress;
 }
 
@@ -334,6 +337,8 @@ export interface GiftIdea {
   title: string;
   status: GiftStatus;
   note: string;
+  url: string | null;
+  price: number | null; // en euros
   // Tâche ouverte « Acheter / Commander », s'il y en a une.
   task: { id: string; dueAt: string | null; porterId: string | null } | null;
 }

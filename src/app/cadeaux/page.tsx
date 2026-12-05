@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
-import { getAppSettings, getProfiles } from "@/lib/queries";
+import { getAppSettings, getProfiles, getTags } from "@/lib/queries";
 import { getGiftEvents } from "@/lib/gift-queries";
 import { renewGiftEvents } from "@/lib/gift-renewal";
 import { isAgendaEnabled } from "@/lib/agendas";
@@ -20,7 +20,7 @@ export default async function CadeauxPage() {
   if (!isAgendaEnabled(await getAppSettings(), "cadeaux")) notFound();
   // Pas de tâche planifiée : les occurrences se créent à l'ouverture.
   await renewGiftEvents();
-  const [events, profiles] = await Promise.all([getGiftEvents(profile.id), getProfiles()]);
+  const [events, profiles, tags] = await Promise.all([getGiftEvents(profile.id), getProfiles(), getTags()]);
   const others = profiles.filter((p) => p.id !== profile.id).map(({ id, name, color }) => ({ id, name, color }));
 
   return (
@@ -57,7 +57,7 @@ export default async function CadeauxPage() {
           </HelpButton>
         </div>
 
-        <GiftEventList events={events} others={others} />
+        <GiftEventList events={events} others={others} allTags={tags.map((t) => t.name)} />
       </main>
     </div>
   );

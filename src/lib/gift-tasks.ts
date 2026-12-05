@@ -62,6 +62,34 @@ export async function retitleGiftTasks(scope: { giftId?: string; entryId?: strin
   `;
 }
 
+// Reporte sur toutes les tâches d'un événement les tags qu'on vient de lui
+// ajouter ou retirer. Les tags posés à la main sur une tâche sont conservés.
+export async function applyEventTagChanges(eventId: string, added: string[], removed: string[]) {
+  if (removed.length) {
+    await sql`
+      delete from task_tags
+      where tag_id = any(${removed}::uuid[]) and task_id in (
+        select t.id from tasks t
+        join gift_ideas g on g.id = t.gift_idea_id
+        join gift_entries en on en.id = g.entry_id
+        where en.event_id = ${eventId}
+      )
+    `;
+  }
+  if (added.length) {
+    await sql`
+      insert into task_tags (task_id, tag_id)
+      select t.id, a.tag_id
+      from tasks t
+      join gift_ideas g on g.id = t.gift_idea_id
+      join gift_entries en on en.id = g.entry_id
+      cross join unnest(${added}::uuid[]) as a(tag_id)
+      where en.event_id = ${eventId}
+      on conflict (task_id, tag_id) do nothing
+    `;
+  }
+}
+
 // Recalcule créateur, porteur et partage de toutes les tâches (ouvertes et
 // terminées) d'un événement. Idempotent : à rejouer après tout changement
 // de membres ou de masquage. Les personnes sans accès perdent aussi les
@@ -141,6 +169,9 @@ export async function createGiftTask(params: {
         values (${taskId}, 'Cadeau', '', ${dueAtFor(plan.dueDate)}, 'private', '{"type":"none","interval":1}',
                 coalesce((select slug from categories where slug = 'cadeaux'), 'autre'),
                 ${actorId}, 'todo', ${giftId})`,
+    // La tâche reprend les tags de l'événement.
+    sql`insert into task_tags (task_id, tag_id)
+        select ${taskId}, tag_id from gift_event_tags where event_id = ${eventId}`,
   ]);
   await retitleGiftTasks({ giftId });
   await syncGiftTaskAccess(eventId);

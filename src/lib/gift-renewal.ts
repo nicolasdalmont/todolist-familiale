@@ -2,7 +2,7 @@ import { sql } from "./db";
 import { dateKeyFromDate } from "./format";
 
 // Crée l'occurrence suivante des événements récurrents dont la date est
-// passée. Reprend les partages, les entrées et leur masquage — ni les
+// passée. Reprend les tags, les partages, les entrées et leur masquage — ni les
 // cadeaux ni les commentaires, qui restent dans l'historique. Les dates
 // manquées sont sautées. Une seule requête, donc atomique : « renewed_at »
 // réserve chaque événement, deux visites simultanées ne le dupliquent pas.
@@ -26,6 +26,11 @@ export async function renewGiftEvents(): Promise<void> {
     new_events as (
       insert into gift_events (id, name, event_date, created_by, recurrence, recurrence_anchor)
       select new_id, name, next_date, created_by, recurrence, anchor from next_events
+    ),
+    new_tags as (
+      insert into gift_event_tags (event_id, tag_id)
+      select n.new_id, t.tag_id
+      from next_events n join gift_event_tags t on t.event_id = n.old_id
     ),
     new_members as (
       insert into gift_event_members (event_id, user_id, role)

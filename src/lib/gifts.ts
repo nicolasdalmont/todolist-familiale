@@ -47,12 +47,15 @@ export const GIFT_ROLE_LABELS: Record<GiftEventRole, string> = {
   viewer: "Partage",
 };
 
-// `n` permet de passer des comptages déjà regroupés par statut.
-export function giftProgress(gifts: Array<{ status: GiftStatus; n?: number }>): GiftProgress {
-  const progress: GiftProgress = { total: 0, bought: 0, ordered: 0, toGet: 0 };
-  for (const { status, n = 1 } of gifts) {
+// `n` permet de passer des comptages déjà regroupés par statut ; `price` est
+// alors la somme des prix du groupe.
+export function giftProgress(gifts: Array<{ status: GiftStatus; n?: number; price?: number | null }>): GiftProgress {
+  const progress: GiftProgress = { total: 0, bought: 0, ordered: 0, toGet: 0, amount: 0, spent: 0 };
+  for (const { status, n = 1, price } of gifts) {
     if (status === "abandoned") continue;
     progress.total += n;
+    progress.amount += price ?? 0;
+    if (status === "ordered" || status === "bought" || status === "received") progress.spent += price ?? 0;
     if (status === "bought" || status === "received") progress.bought += n;
     else if (status === "ordered") progress.ordered += n;
     else if (status === "to_buy" || status === "to_order") progress.toGet += n;
@@ -66,4 +69,16 @@ export function suggestedGiftDueDate(eventDate: string, today: string): string {
   const [y, m, d] = eventDate.split("-").map(Number);
   const day = new Date(Date.UTC(y, m - 1, d - 14)).toISOString().slice(0, 10);
   return day >= today ? day : "";
+}
+
+export function formatPrice(euros: number): string {
+  return new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" }).format(euros);
+}
+
+// « J-12 » jusqu'à l'événement, « Jour J » le jour même, null une fois passé.
+// Les deux dates sont des "YYYY-MM-DD".
+export function countdownLabel(eventDate: string, today: string): string | null {
+  const days = Math.round((Date.parse(eventDate) - Date.parse(today)) / 86_400_000);
+  if (days < 0) return null;
+  return days === 0 ? "Jour J" : `J-${days}`;
 }

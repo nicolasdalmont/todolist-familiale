@@ -60,6 +60,12 @@ export async function mergeTagsAction(sourceId: string, targetId: string): Promi
       select task_id, ${targetId} from task_tags where tag_id = ${sourceId}
       on conflict (task_id, tag_id) do nothing
     `;
+    // Même report pour les événements de l'onglet Cadeaux.
+    await sql`
+      insert into gift_event_tags (event_id, tag_id)
+      select event_id, ${targetId} from gift_event_tags where tag_id = ${sourceId}
+      on conflict (event_id, tag_id) do nothing
+    `;
     // Supprime le tag source (cascade : retire ses entrées task_tags
     // restantes, désormais toutes reportées sur la cible).
     await sql`delete from tags where id = ${sourceId}`;

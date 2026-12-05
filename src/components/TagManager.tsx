@@ -147,7 +147,7 @@ export function TagManager({ tags }: { tags: Tag[] }) {
       <ConfirmDialog
         open={deleting !== null}
         title={deleting ? `Supprimer le tag #${deleting.name} ?` : ""}
-        body="Il sera retiré de toutes les tâches qui le portent."
+        body="Il sera retiré de toutes les tâches et de tous les événements cadeaux qui le portent."
         confirmLabel="Supprimer"
         destructive
         onCancel={() => setDeleting(null)}

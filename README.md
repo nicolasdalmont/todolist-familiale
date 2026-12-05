@@ -133,7 +133,7 @@ voiture), `health_activities`, `health_activity_assignees` (activités
 récurrentes de santé), `finances_activities`,
 `finances_activity_assignees` (activités récurrentes de finances),
 `ideas` (boîte à idées), `gift_events`, `gift_event_members`,
-`gift_entries`, `gift_entry_hidden`, `gift_ideas`,
+`gift_event_tags`, `gift_entries`, `gift_entry_hidden`, `gift_ideas`,
 `gift_entry_comments` (cadeaux), `notifications`, `push_subscriptions`.
 Aucune notion de policy/Row Level Security côté Neon : l'application se
 connecte en propriétaire de la base (`DATABASE_URL`) ; la visibilité
@@ -245,7 +245,8 @@ partagée/privée est appliquée entièrement au niveau applicatif
   anniversaire…) partagés en consultation ou en cogestion, entrées
   masquables personne par personne, suivi de chaque idée jusqu'à l'achat,
   barres de progression, récurrence mensuelle ou annuelle et tâches
-  d'achat avec porteur et échéance. Voir la doc
+  d'achat avec porteur et échéance, lien web et prix par idée avec totaux,
+  compte à rebours et tags d'événement reportés sur les tâches. Voir la doc
   technique §6.32.
 - Statuts de tâche : À faire · En cours · Terminée (le statut « Archivée »
   a été supprimé le 11/11/2026). Les tâches terminées depuis plus de 3 mois

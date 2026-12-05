@@ -1,8 +1,8 @@
 # Cadeaux — conception et plan de réalisation
 
 Décisions validées le 04/12/2026. Lot 1 (avec progression, popup et
-récurrence) déployé et validé le 05/12/2026. Lot 2 déployé et validé le
-même jour ; lot 3 en cours.
+récurrence), lot 2 et lot 3 (avec les tags d'événement) déployés et
+validés le 05/12/2026 : le plan est entièrement réalisé.
 
 ## 1. Règles fonctionnelles
 

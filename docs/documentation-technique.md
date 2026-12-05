@@ -4,8 +4,8 @@
 `nicolasdalmont/todolist-familiale`.)*
 
 Dernière mise à jour : 05/12/2026 : **onglet Cadeaux** (6.32) — événements
-partagés, entrées masquables, suivi d'achat, barres de progression et
-récurrence (migrations `013` et `014`). Lot du 22/09/2026 (le plus récent
+partagés, entrées masquables, suivi d'achat, barres de progression,
+récurrence, tâches d'achat, prix et tags (migrations `013` à `015`). Lot du 22/09/2026 (le plus récent
 d'abord) : **Idées — boîte à idées familiale** (6.29) : nouvel onglet
 `/idees`, à l'image de la fonctionnalité équivalente sur mabedetheque
 (autre projet de l'utilisateur) — formulaire de saisie libre, filtre et
@@ -315,11 +315,13 @@ sources complémentaires, toutes deux dans `db/` :
    - `014_gift_event_recurrence.sql` — `gift_events.recurrence` /
      `recurrence_anchor` / `renewed_at` — **appliquée sur Neon le
      05/12/2026**.
+   - `015_gift_event_tags.sql` — table `gift_event_tags` (voir 6.32) —
+     **appliquée sur Neon le 05/12/2026**.
 
    Toute nouvelle évolution du schéma passe par un nouveau fichier
    numéroté ici (voir section 10), et `neon_schema.sql` est mis à jour en
    parallèle pour rester le reflet fidèle de la structure — **à jour
-   jusqu'à la migration 014 inclue au 05/12/2026** : un déploiement neuf
+   jusqu'à la migration 015 inclue au 05/12/2026** : un déploiement neuf
    n'a besoin que de `neon_schema.sql`, pas de rejouer ces fichiers un par
    un.
 
@@ -708,7 +710,8 @@ remplace ensuite l'ensemble des tags de la tâche par la sélection courante
 la liste s'enrichit librement ensuite.
 
 **Garde-fous contre la prolifération (17/09/2026)**, tous dans
-`TaskForm.tsx` sauf mention contraire :
+`TagPicker.tsx` (sélecteur commun à `TaskForm.tsx` et au formulaire
+d'événement cadeau, voir 6.32) sauf mention contraire :
 
 - **`#` doublé** : le `#` est déjà ajouté à l'affichage des pastilles, donc
   taper `#montag` dans le champ « Nouveau tag » retirerait normalement le
@@ -2471,6 +2474,20 @@ changement de membres ou de masquage. Un porteur de tâche ouverte ne peut
 être masqué ou retiré. Pas de notification `task_deleted` pour ces tâches.
 Agenda désactivé : `getTasks()` les masque.
 
+**Lien, prix, totaux, compte à rebours** (05/12/2026). `gift_ideas.url`
+(http/https uniquement, `https://` ajouté s'il manque) et `price` (virgule
+ou « € » acceptés), validés dans `gift-actions.ts`. `giftProgress()`
+calcule le total (hors abandonnés) et le montant engagé (commandé, acheté,
+reçu), par entrée et par événement, entrées masquées exclues.
+`countdownLabel()` affiche « J-12 » ou « Jour J ».
+
+**Tags d'événement** (`gift_event_tags`, migration 015). Réglés par le seul
+créateur ; ils sont posés sur les tâches d'achat de l'événement.
+`applyEventTagChanges()` reporte ajouts et retraits sur les tâches
+existantes, terminées comprises, sans toucher aux tags posés à la main. La
+récurrence les copie, la fusion de tags (6.4) les reporte. La liste des
+tags est commune à toute la famille : un nom de tag peut trahir un secret.
+
 ## 8. Limites connues et points d'attention
 
 ### 8.1 Fuseau horaire (refonte du 04/09/2026)
@@ -2825,7 +2842,9 @@ de session. `layout.tsx` ne déclare plus que l'icône `apple-touch`
 | `supabase/migrations/` | **Historique, non maintenu depuis le 11/09/2026** — évolutions additives appliquées du temps de Supabase |
 | `supabase/fix_due_at_timezone_2026-09-04.sql` | Correction ponctuelle des données (réalignement des échéances sur Europe/Paris) — déjà appliquée (données reprises telles quelles par la migration Neon), à ne pas rejouer (voir 8.1) |
 | `src/lib/gift-queries.ts` / `gift-actions.ts` | Lectures et écritures de l'onglet Cadeaux, filtrage du masquage (voir 6.32) |
-| `src/lib/gifts.ts` / `gift-access.ts` / `gift-renewal.ts` | Statuts et progression, droits, occurrence suivante d'un événement récurrent (voir 6.32) |
+| `src/lib/gifts.ts` / `gift-access.ts` / `gift-renewal.ts` | Statuts, progression et totaux, droits, occurrence suivante d'un événement récurrent (voir 6.32) |
+| `src/lib/gift-tasks.ts` | Tâches d'achat générées : porteur, synchronisation avec le cadeau, partage et tags (voir 6.32) |
+| `src/components/TagPicker.tsx` | Sélecteur de tags avec garde-fou d'orthographe proche, commun aux tâches et aux événements cadeaux (voir 6.4) |
 | `src/components/Gift*.tsx` / `Modal.tsx` | Écrans Cadeaux et popup de détail (voir 6.32) |
 | `src/app/api/widget/route.ts` | Endpoint lecture seule pour le widget iPhone, protégé par `WIDGET_TOKEN`/`WIDGET_PROFILE_ID` (voir 6.30) |
 | `scriptable/family-todolist-widget.js` | Script à coller dans l'app Scriptable — rendu du widget en pixels via `DrawContext` (voir 6.30) |

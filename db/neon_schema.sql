@@ -375,7 +375,12 @@ create table if not exists public.gift_events (
   name text not null,
   event_date date not null,
   created_by uuid not null references public.users(id) on delete cascade,
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  -- Récurrence (migration 014) : recurrence_anchor = départ de la série
+  -- (vide = event_date), renewed_at = occurrence suivante déjà créée.
+  recurrence text not null default 'none' check (recurrence in ('none', 'monthly', 'yearly')),
+  recurrence_anchor date,
+  renewed_at timestamptz
 );
 
 -- Personnes avec qui l'événement est partagé (le créateur n'y figure pas) :

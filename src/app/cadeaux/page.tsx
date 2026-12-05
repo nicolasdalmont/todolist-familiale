@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { getAppSettings, getProfiles } from "@/lib/queries";
 import { getGiftEvents } from "@/lib/gift-queries";
+import { renewGiftEvents } from "@/lib/gift-renewal";
 import { isAgendaEnabled } from "@/lib/agendas";
 import { Topbar } from "@/components/Topbar";
 import { HelpButton } from "@/components/HelpButton";
@@ -17,6 +18,8 @@ export const dynamic = "force-dynamic";
 export default async function CadeauxPage() {
   const profile = await requireUser();
   if (!isAgendaEnabled(await getAppSettings(), "cadeaux")) notFound();
+  // Pas de tâche planifiée : les occurrences se créent à l'ouverture.
+  await renewGiftEvents();
   const [events, profiles] = await Promise.all([getGiftEvents(profile.id), getProfiles()]);
   const others = profiles.filter((p) => p.id !== profile.id).map(({ id, name, color }) => ({ id, name, color }));
 
@@ -46,6 +49,10 @@ export default async function CadeauxPage() {
                 <strong>Collab</strong> : elle gère aussi les entrées et les cadeaux.
               </li>
               <li>Dans un événement, chaque entrée peut être masquée à certaines personnes.</li>
+              <li>
+                <strong>Récurrence</strong> : après la date, l&apos;événement suivant est créé avec les mêmes partages et
+                entrées ; l&apos;ancien reste dans « Passés ».
+              </li>
             </ul>
           </HelpButton>
         </div>

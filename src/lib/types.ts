@@ -300,6 +300,7 @@ export interface FinancesActivity {
 // docs/conception-cadeaux.md.
 export type GiftStatus = "idea" | "to_buy" | "to_order" | "ordered" | "bought" | "received" | "abandoned";
 export type GiftMemberRole = "viewer" | "collab";
+export type GiftRecurrence = "none" | "monthly" | "yearly";
 export type GiftEventRole = "owner" | GiftMemberRole;
 export type GiftPerson = Pick<Profile, "id" | "name" | "color">;
 
@@ -315,6 +316,8 @@ export interface GiftEvent {
   id: string;
   name: string;
   eventDate: string; // "YYYY-MM-DD"
+  recurrence: GiftRecurrence;
+  renewed: boolean; // l'occurrence suivante a déjà été créée
   owner: GiftPerson;
   myRole: GiftEventRole;
   members: Array<GiftPerson & { role: GiftMemberRole }>;

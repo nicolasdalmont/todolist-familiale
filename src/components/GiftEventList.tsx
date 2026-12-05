@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import type { GiftEvent, GiftPerson } from "@/lib/types";
-import { GIFT_ROLE_LABELS } from "@/lib/gifts";
+import { GIFT_RECURRENCE_LABELS, GIFT_ROLE_LABELS } from "@/lib/gifts";
 import { dateKeyFromDate, formatDateOnly } from "@/lib/format";
 import { Avatar } from "@/components/Avatar";
 import { EmptyState } from "@/components/EmptyState";
@@ -29,6 +29,7 @@ function EventCard({ event }: { event: GiftEvent }) {
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
         <p className="text-[12px] text-ink-muted">
           {plural(event.entryCount, "entrée")} · {plural(event.giftCount, "cadeau")} · {GIFT_ROLE_LABELS[event.myRole]}
+          {event.recurrence !== "none" && !event.renewed ? ` · ${GIFT_RECURRENCE_LABELS[event.recurrence]}` : ""}
         </p>
         <div className="flex -space-x-1.5">
           {[event.owner, ...event.members].map((p) => (

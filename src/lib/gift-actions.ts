@@ -6,8 +6,8 @@ import { sql } from "@/lib/db";
 import { getSessionUserId } from "@/lib/auth";
 import { actorName, notifyUser } from "@/lib/notifications";
 import { canManageGifts } from "@/lib/gift-access";
-import { GIFT_STATUSES } from "@/lib/gifts";
-import type { GiftEventRole, GiftStatus } from "@/lib/types";
+import { GIFT_RECURRENCES, GIFT_STATUSES } from "@/lib/gifts";
+import type { GiftEventRole, GiftRecurrence, GiftStatus } from "@/lib/types";
 
 // Écritures de l'onglet Cadeaux (migration 013). Chaque action revérifie les
 // droits. Une entrée masquée à l'appelant est traitée exactement comme une
@@ -35,6 +35,7 @@ async function attempt(work: () => Promise<Result>): Promise<Result> {
   } catch (e) {
     const code = (e as { code?: string } | null)?.code;
     if (code === "42P01") return { error: "Applique d'abord la migration 013_gifts.sql sur Neon." };
+    if (code === "42703") return { error: "Applique d'abord la migration 014_gift_event_recurrence.sql sur Neon." };
     console.error("gift-actions:", e instanceof Error ? e.message : e);
     return FAILED;
   }
@@ -75,13 +76,14 @@ async function getGiftAccess(giftId: string, userId: string) {
 
 // --- Événements -----------------------------------------------------------
 
-function parseEvent(formData: FormData): { name: string; date: string } | { error: string } {
+function parseEvent(formData: FormData): { name: string; date: string; recurrence: GiftRecurrence } | { error: string } {
   const name = String(formData.get("name") || "").trim();
   const date = String(formData.get("eventDate") || "");
   if (!name) return { error: "Donne un nom à l'événement." };
   if (name.length > 120) return { error: "Ce nom est trop long." };
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { error: "Choisis une date." };
-  return { name, date };
+  const raw = String(formData.get("recurrence") || "none") as GiftRecurrence;
+  return { name, date, recurrence: GIFT_RECURRENCES.includes(raw) ? raw : "none" };
 }
 
 // Champs "role-<userId>" du formulaire (GiftEventForm.tsx).
@@ -129,8 +131,8 @@ export async function createGiftEventAction(formData: FormData): Promise<Result>
 
   return attempt(async () => {
     await sql.transaction([
-      sql`insert into gift_events (id, name, event_date, created_by)
-          values (${eventId}, ${event.name}, ${event.date}, ${userId})`,
+      sql`insert into gift_events (id, name, event_date, created_by, recurrence)
+          values (${eventId}, ${event.name}, ${event.date}, ${userId}, ${event.recurrence})`,
       insertMembers(eventId, ids, roles),
     ]);
     await notifyShared(eventId, userId, event.name, ids);
@@ -154,7 +156,12 @@ export async function updateGiftEventAction(eventId: string, formData: FormData)
     const removed = previous.filter((id) => !ids.includes(id));
 
     await sql.transaction([
-      sql`update gift_events set name = ${event.name}, event_date = ${event.date} where id = ${eventId}`,
+      // Changer la date fait repartir la série de la nouvelle date. Une
+      // occurrence déjà renouvelée ne porte plus la série : récurrence figée.
+      sql`update gift_events set name = ${event.name}, event_date = ${event.date},
+            recurrence_anchor = case when event_date = ${event.date}::date then recurrence_anchor end,
+            recurrence = case when renewed_at is null then ${event.recurrence} else recurrence end
+          where id = ${eventId}`,
       sql`delete from gift_event_members where event_id = ${eventId}`,
       insertMembers(eventId, ids, roles),
       // Entrées créées par un membre retiré : celles masquées au créateur de

@@ -1,4 +1,4 @@
-import type { GiftEventRole, GiftProgress, GiftStatus } from "./types";
+import type { GiftEventRole, GiftProgress, GiftRecurrence, GiftStatus } from "./types";
 
 // Constantes de l'onglet Cadeaux, partagées entre serveur et client (aucun
 // import de db.ts ici).
@@ -31,6 +31,14 @@ export const GIFT_STATUS_STYLES: Record<GiftStatus, string> = {
   bought: "border-emerald-600/40 text-emerald-700",
   received: "border-emerald-600/40 text-emerald-700",
   abandoned: "border-zinc-400/50 text-ink-muted line-through",
+};
+
+export const GIFT_RECURRENCES: GiftRecurrence[] = ["none", "monthly", "yearly"];
+
+export const GIFT_RECURRENCE_LABELS: Record<GiftRecurrence, string> = {
+  none: "Aucune",
+  monthly: "Tous les mois",
+  yearly: "Tous les ans",
 };
 
 export const GIFT_ROLE_LABELS: Record<GiftEventRole, string> = {

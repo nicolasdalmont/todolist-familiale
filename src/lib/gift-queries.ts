@@ -11,6 +11,7 @@ import type { GiftComment, GiftEntry, GiftEvent, GiftEventDetail, GiftIdea, Gift
 export async function getGiftEvents(userId: string): Promise<GiftEvent[]> {
   const rows = (await sql`
     select e.id, e.name, to_char(e.event_date, 'YYYY-MM-DD') as event_date,
+           e.recurrence, e.renewed_at is not null as renewed,
            o.id as owner_id, o.name as owner_name, o.color as owner_color,
            case when e.created_by = ${userId} then 'owner' else m.role end as my_role,
            (select count(*)::int from gift_entries en
@@ -26,6 +27,8 @@ export async function getGiftEvents(userId: string): Promise<GiftEvent[]> {
     id: string;
     name: string;
     event_date: string;
+    recurrence: GiftEvent["recurrence"];
+    renewed: boolean;
     owner_id: string;
     owner_name: string;
     owner_color: string;
@@ -57,6 +60,8 @@ export async function getGiftEvents(userId: string): Promise<GiftEvent[]> {
     id: r.id,
     name: r.name,
     eventDate: r.event_date,
+    recurrence: r.recurrence,
+    renewed: r.renewed,
     owner: { id: r.owner_id, name: r.owner_name, color: r.owner_color },
     myRole: r.my_role,
     members: memberRows

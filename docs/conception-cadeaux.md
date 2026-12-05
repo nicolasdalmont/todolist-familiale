@@ -6,7 +6,10 @@ Neon (pas encore déployé) ; lots 2 et 3 à faire.
 ## 1. Règles fonctionnelles
 
 ### Événements
-- Nom + date. Pas de récurrence.
+- Nom + date. Récurrence facultative (mensuelle ou annuelle, migration
+  014) : une fois la date passée, l'événement suivant est créé à l'ouverture
+  de `/cadeaux`, avec les mêmes partages, entrées et masquages, sans cadeaux
+  ni commentaires. Supprimer la dernière occurrence arrête la série.
 - Partage avec plusieurs personnes, à deux niveaux :
   - **Partage** : consulte et commente ;
   - **Collab** : cogère les entrées et les cadeaux.

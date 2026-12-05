@@ -2,8 +2,9 @@
 
 import { useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import type { GiftEvent, GiftMemberRole, GiftPerson } from "@/lib/types";
+import type { GiftEvent, GiftMemberRole, GiftPerson, GiftRecurrence } from "@/lib/types";
 import { createGiftEventAction, deleteGiftEventAction, updateGiftEventAction } from "@/lib/gift-actions";
+import { GIFT_RECURRENCES, GIFT_RECURRENCE_LABELS } from "@/lib/gifts";
 import { useToast } from "@/components/Toast";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Avatar } from "@/components/Avatar";
@@ -15,7 +16,7 @@ const ROLE_OPTIONS: { value: GiftMemberRole | ""; label: string }[] = [
 ];
 
 // Création (sans `event`) ou modification d'un événement par son créateur :
-// nom, date et niveau de partage de chaque membre de la famille.
+// nom, date, récurrence et niveau de partage de chaque membre de la famille.
 export function GiftEventForm({
   event,
   others,
@@ -30,6 +31,7 @@ export function GiftEventForm({
   const [isPending, startTransition] = useTransition();
   const [name, setName] = useState(event?.name ?? "");
   const [date, setDate] = useState(event?.eventDate ?? "");
+  const [recurrence, setRecurrence] = useState<GiftRecurrence>(event?.recurrence ?? "none");
   const [roles, setRoles] = useState<Record<string, GiftMemberRole | "">>(() =>
     Object.fromEntries((event?.members ?? []).map((m) => [m.id, m.role]))
   );
@@ -44,6 +46,7 @@ export function GiftEventForm({
     const fd = new FormData();
     fd.set("name", name);
     fd.set("eventDate", date);
+    fd.set("recurrence", recurrence);
     for (const [id, role] of Object.entries(roles)) if (role) fd.set(`role-${id}`, role);
     startTransition(async () => {
       const res = event ? await updateGiftEventAction(event.id, fd) : await createGiftEventAction(fd);
@@ -93,6 +96,33 @@ export function GiftEventForm({
           className="w-full rounded-xl border border-line bg-surface px-3 py-2.5 text-[14px] font-normal outline-none focus:border-brand"
         />
       </label>
+
+      {event?.renewed ? (
+        <p className="text-[12px] text-ink-muted">
+          L&apos;occurrence suivante existe déjà : la récurrence se règle sur celle-ci.
+        </p>
+      ) : (
+        <label className="flex flex-col gap-1.5 text-[12.5px] font-bold">
+          Récurrence
+          <select
+            value={recurrence}
+            onChange={(e) => setRecurrence(e.target.value as GiftRecurrence)}
+            className="w-full rounded-xl border border-line bg-surface px-3 py-2.5 text-[14px] font-normal"
+          >
+            {GIFT_RECURRENCES.map((r) => (
+              <option key={r} value={r}>
+                {GIFT_RECURRENCE_LABELS[r]}
+              </option>
+            ))}
+          </select>
+          {recurrence !== "none" ? (
+            <span className="text-[12px] font-normal text-ink-muted">
+              Une fois la date passée, l&apos;événement suivant est créé avec les mêmes partages et entrées, sans les
+              cadeaux ni les commentaires.
+            </span>
+          ) : null}
+        </label>
+      )}
 
       {others.length > 0 ? (
         <fieldset className="flex flex-col gap-2">
@@ -167,7 +197,11 @@ export function GiftEventForm({
       <ConfirmDialog
         open={confirmDelete}
         title="Supprimer cet événement ?"
-        body="L'événement et tout son contenu seront définitivement supprimés."
+        body={
+          event && event.recurrence !== "none" && !event.renewed
+            ? "L'événement et tout son contenu seront définitivement supprimés. La série s'arrêtera là."
+            : "L'événement et tout son contenu seront définitivement supprimés."
+        }
         confirmLabel="Supprimer"
         destructive
         onCancel={() => setConfirmDelete(false)}

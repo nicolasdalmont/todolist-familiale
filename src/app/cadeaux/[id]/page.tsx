@@ -5,6 +5,7 @@ import { getAppSettings, getProfiles } from "@/lib/queries";
 import { getGiftEvent } from "@/lib/gift-queries";
 import { isAgendaEnabled } from "@/lib/agendas";
 import { formatDateOnly } from "@/lib/format";
+import { GIFT_RECURRENCE_LABELS } from "@/lib/gifts";
 import { Topbar } from "@/components/Topbar";
 import { HelpButton } from "@/components/HelpButton";
 import { GiftEventScreen } from "@/components/GiftEventScreen";
@@ -37,7 +38,10 @@ export default async function CadeauxEventPage({ params }: { params: { id: strin
             </Link>
             <div className="min-w-0">
               <h2 className="truncate text-lg font-extrabold">{event.name}</h2>
-              <p className="text-[12.5px] text-ink-muted">{formatDateOnly(event.eventDate)}</p>
+              <p className="text-[12.5px] text-ink-muted">
+                {formatDateOnly(event.eventDate)}
+                {event.recurrence !== "none" && !event.renewed ? ` · ${GIFT_RECURRENCE_LABELS[event.recurrence]}` : ""}
+              </p>
             </div>
           </div>
           <HelpButton title="Événement cadeaux">

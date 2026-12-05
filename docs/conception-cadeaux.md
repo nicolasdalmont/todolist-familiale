@@ -1,7 +1,7 @@
 # Cadeaux — conception et plan de réalisation
 
-Décisions validées le 04/12/2026. Lot 1 codé, migration 013 appliquée sur
-Neon (pas encore déployé) ; lots 2 et 3 à faire.
+Décisions validées le 04/12/2026. Lot 1 (avec progression, popup et
+récurrence) déployé et validé le 05/12/2026 ; lots 2 et 3 à faire.
 
 ## 1. Règles fonctionnelles
 

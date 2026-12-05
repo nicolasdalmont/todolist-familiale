@@ -132,7 +132,9 @@ multiple, avec rôle), `comments`, `categories`, `app_settings`,
 voiture), `health_activities`, `health_activity_assignees` (activités
 récurrentes de santé), `finances_activities`,
 `finances_activity_assignees` (activités récurrentes de finances),
-`ideas` (boîte à idées), `notifications`, `push_subscriptions`.
+`ideas` (boîte à idées), `gift_events`, `gift_event_members`,
+`gift_entries`, `gift_entry_hidden`, `gift_ideas`,
+`gift_entry_comments` (cadeaux), `notifications`, `push_subscriptions`.
 Aucune notion de policy/Row Level Security côté Neon : l'application se
 connecte en propriétaire de la base (`DATABASE_URL`) ; la visibilité
 partagée/privée est appliquée entièrement au niveau applicatif
@@ -239,6 +241,11 @@ partagée/privée est appliquée entièrement au niveau applicatif
   streak, tâches du jour et en retard d'un seul profil fixe, lu par un
   endpoint dédié (`/api/widget`, jeton séparé du cookie de session).
   Voir la doc technique §6.30.
+- Onglet Cadeaux (04-05/12/2026, sous « Agendas ») : événements (Noël,
+  anniversaire…) partagés en consultation ou en cogestion, entrées
+  masquables personne par personne, suivi de chaque idée jusqu'à l'achat,
+  barres de progression et récurrence mensuelle ou annuelle. Voir la doc
+  technique §6.32.
 - Statuts de tâche : À faire · En cours · Terminée (le statut « Archivée »
   a été supprimé le 11/11/2026). Les tâches terminées depuis plus de 3 mois
   sont supprimées automatiquement chaque nuit (Vercel Cron

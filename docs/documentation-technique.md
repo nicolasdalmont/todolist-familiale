@@ -3,7 +3,9 @@
 *(anciennement « To-Do List Familiale » ; dépôt GitHub toujours
 `nicolasdalmont/todolist-familiale`.)*
 
-Dernière mise à jour : 22/09/2026. Lot de ce jour (le plus récent
+Dernière mise à jour : 05/12/2026 : **onglet Cadeaux** (6.32) — événements
+partagés, entrées masquables, suivi d'achat, barres de progression et
+récurrence (migrations `013` et `014`). Lot du 22/09/2026 (le plus récent
 d'abord) : **Idées — boîte à idées familiale** (6.29) : nouvel onglet
 `/idees`, à l'image de la fonctionnalité équivalente sur mabedetheque
 (autre projet de l'utilisateur) — formulaire de saisie libre, filtre et
@@ -307,13 +309,19 @@ sources complémentaires, toutes deux dans `db/` :
    - `012_purge_done_tasks.sql` — `tasks.completed_at`, suppression du
      statut `archived` (contrainte `tasks_status_check`), purge à 3 mois
      (voir 6.31) — **appliquée sur Neon le 11/11/2026**.
+   - `013_gifts.sql` — tables `gift_*`, `tasks.gift_idea_id`,
+     `notifications.gift_event_id`, `app_settings.cadeaux_enabled`
+     (voir 6.32) — **appliquée sur Neon le 04/12/2026**.
+   - `014_gift_event_recurrence.sql` — `gift_events.recurrence` /
+     `recurrence_anchor` / `renewed_at` — **appliquée sur Neon le
+     05/12/2026**.
 
    Toute nouvelle évolution du schéma passe par un nouveau fichier
    numéroté ici (voir section 10), et `neon_schema.sql` est mis à jour en
    parallèle pour rester le reflet fidèle de la structure — **à jour
-   jusqu'à la migration 012 inclue au 11/11/2026** : un déploiement neuf
-   n'a besoin que de `neon_schema.sql`, pas de rejouer ces douze fichiers
-   un par un.
+   jusqu'à la migration 014 inclue au 05/12/2026** : un déploiement neuf
+   n'a besoin que de `neon_schema.sql`, pas de rejouer ces fichiers un par
+   un.
 
 **Le contenu (les lignes) n'est pas versionné ici** : `neon_schema.sql`
 ne sème qu'un compte `Admin` de secours (mot de passe temporaire
@@ -2398,8 +2406,6 @@ sur iOS. Adapté à des compteurs qui évoluent lentement (tâches du jour,
 retard) ; pas à une donnée qui doit refléter la seconde qui vient de
 s'écouler.
 
-## 8. Limites connues et points d'attention
-
 ### 6.31 Suppression du statut « Archivée » et purge à 3 mois (11/11/2026)
 
 Le statut `archived` n'était pas utilisé : il est retiré (type
@@ -2418,6 +2424,41 @@ tags, checklist, notifications et journal partent en cascade. Streak
 `reminders` pour ne pas dépendre du réglage `reminder_enabled`. La
 migration 012 a converti les tâches archivées en `done` et daté les
 tâches déjà terminées au jour de la migration (3 mois de sursis).
+
+### 6.32 Cadeaux (04-05/12/2026)
+
+Onglet `/cadeaux`, rangé sous « Agendas » et désactivable depuis l'admin
+(6.26). Règles détaillées : `docs/conception-cadeaux.md`.
+
+**Modèle.** `gift_events` → `gift_entries` (une personne, un cadeau
+commun…) → `gift_ideas`, plus `gift_event_members` (`viewer` = Partage :
+consulte et commente ; `collab` : cogère), `gift_entry_hidden` et
+`gift_entry_comments`. Seul le créateur gère l'événement et ses membres ;
+seul le créateur d'une entrée règle son lien et son masquage.
+
+**Confidentialité.** Contrairement aux autres agendas, chacun ne voit que
+ses événements. Une entrée masquée est écartée **dans la requête**
+(`gift-queries.ts`, compteurs compris) et traitée comme inexistante par
+`gift-actions.ts`. Toute nouvelle requête sur `gift_entries` doit
+reprendre la clause `not exists (… gift_entry_hidden …)`. Rien n'est écrit
+dans `activity_log`.
+
+**Interface.** Barre de progression (`GiftProgressBar`, `giftProgress()`
+dans `gifts.ts` : acheté/reçu, commandé, à acheter ou commander ; les
+abandonnés ne comptent pas) sur chaque événement et chaque entrée. Le
+détail d'une entrée s'ouvre dans une popup (`Modal.tsx`) dont l'état vit
+dans l'URL (`?entree=`, API History) : il survit à `router.refresh()` et
+le bouton « retour » la ferme.
+
+**Récurrence** (mensuelle ou annuelle). `renewGiftEvents()`
+(`gift-renewal.ts`), appelée à l'ouverture de `/cadeaux` (pas de cron) :
+une fois la date passée, crée en une seule requête l'occurrence suivante
+avec membres, entrées et masquages, sans cadeaux ni commentaires.
+`renewed_at` empêche les doublons, `recurrence_anchor` évite la dérive
+des 29-31, les dates manquées sont sautées. Supprimer la dernière
+occurrence arrête la série.
+
+## 8. Limites connues et points d'attention
 
 ### 8.1 Fuseau horaire (refonte du 04/09/2026)
 
@@ -2770,5 +2811,8 @@ de session. `layout.tsx` ne déclare plus que l'icône `apple-touch`
 | `supabase/recreate_full_schema.sql` | **Historique, non maintenu depuis le 11/09/2026** — équivalent Supabase de `db/neon_schema.sql` (voir 5.1), conservé en archive pure depuis le nettoyage de Phase 6 (27/09/2026, script de rollback supprimé) |
 | `supabase/migrations/` | **Historique, non maintenu depuis le 11/09/2026** — évolutions additives appliquées du temps de Supabase |
 | `supabase/fix_due_at_timezone_2026-09-04.sql` | Correction ponctuelle des données (réalignement des échéances sur Europe/Paris) — déjà appliquée (données reprises telles quelles par la migration Neon), à ne pas rejouer (voir 8.1) |
+| `src/lib/gift-queries.ts` / `gift-actions.ts` | Lectures et écritures de l'onglet Cadeaux, filtrage du masquage (voir 6.32) |
+| `src/lib/gifts.ts` / `gift-access.ts` / `gift-renewal.ts` | Statuts et progression, droits, occurrence suivante d'un événement récurrent (voir 6.32) |
+| `src/components/Gift*.tsx` / `Modal.tsx` | Écrans Cadeaux et popup de détail (voir 6.32) |
 | `src/app/api/widget/route.ts` | Endpoint lecture seule pour le widget iPhone, protégé par `WIDGET_TOKEN`/`WIDGET_PROFILE_ID` (voir 6.30) |
 | `scriptable/family-todolist-widget.js` | Script à coller dans l'app Scriptable — rendu du widget en pixels via `DrawContext` (voir 6.30) |

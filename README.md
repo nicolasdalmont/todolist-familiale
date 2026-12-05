@@ -244,7 +244,8 @@ partagée/privée est appliquée entièrement au niveau applicatif
 - Onglet Cadeaux (04-05/12/2026, sous « Agendas ») : événements (Noël,
   anniversaire…) partagés en consultation ou en cogestion, entrées
   masquables personne par personne, suivi de chaque idée jusqu'à l'achat,
-  barres de progression et récurrence mensuelle ou annuelle. Voir la doc
+  barres de progression, récurrence mensuelle ou annuelle et tâches
+  d'achat avec porteur et échéance. Voir la doc
   technique §6.32.
 - Statuts de tâche : À faire · En cours · Terminée (le statut « Archivée »
   a été supprimé le 11/11/2026). Les tâches terminées depuis plus de 3 mois

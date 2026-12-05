@@ -2458,6 +2458,19 @@ avec membres, entrées et masquages, sans cadeaux ni commentaires.
 des 29-31, les dates manquées sont sautées. Supprimer la dernière
 occurrence arrête la série.
 
+**Tâches générées** (05/12/2026, `gift-tasks.ts`). « À acheter » / « à
+commander » demande un porteur (créateur ou collab non masqué) et une
+échéance (J-14 proposé, 18 h) et crée une tâche `tasks.gift_idea_id`
+(une seule ouverte par cadeau). Porteur et auteur la modifient, les autres
+participants non masqués la lisent et la commentent ; seul le porteur est
+notifié. Clôture ↔ cadeau acheté/commandé (et retour à la réouverture) ;
+cadeau avancé à la main → tâche terminée ; « idée » ou abandonné → tâche
+ouverte supprimée. Partage, catégorie et récurrence sont ignorés par
+`updateTaskAction` ; `syncGiftTaskAccess()` les recalcule à chaque
+changement de membres ou de masquage. Un porteur de tâche ouverte ne peut
+être masqué ou retiré. Pas de notification `task_deleted` pour ces tâches.
+Agenda désactivé : `getTasks()` les masque.
+
 ## 8. Limites connues et points d'attention
 
 ### 8.1 Fuseau horaire (refonte du 04/09/2026)

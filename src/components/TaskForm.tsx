@@ -145,6 +145,9 @@ export function TaskForm({
   });
 
   const action = mode === "edit" ? updateTaskAction : createTaskAction;
+  // Tâche générée par un cadeau : catégorie, récurrence et partage sont
+  // pilotés par l'onglet Cadeaux (et ignorés côté serveur).
+  const fromGift = !!task?.gift_idea_id;
 
   function toggleTag(name: string) {
     setSelectedTags((prev) => {
@@ -321,93 +324,102 @@ export function TaskForm({
         </div>
       </div>
 
-      <div className="mb-4">
-        <label className="mb-1.5 block text-[13px] font-bold">Catégorie</label>
-        <div role="group" aria-label="Catégorie" className="flex flex-wrap gap-1.5">
-          {categories.map((c) => {
-            const Icon = categoryIcon(c.icon);
-            const agendaInfo =
-              mode === "create" &&
-              AGENDA_CATEGORY_INFO[c.slug] &&
-              (!settings || isAgendaEnabled(settings, c.slug as AgendaKey))
-                ? AGENDA_CATEGORY_INFO[c.slug]
-                : undefined;
-            return (
-              <button
-                key={c.slug}
-                type="button"
-                aria-pressed={category === c.slug}
-                onClick={() => {
-                  if (agendaInfo && category !== c.slug) {
-                    setAgendaPrompt({ slug: c.slug, ...agendaInfo });
-                    return;
-                  }
-                  setCategory(c.slug);
-                }}
-                className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12.5px] font-semibold ${
-                  category === c.slug ? "border-brand bg-brand text-white" : "border-line bg-surface text-ink-muted"
-                }`}
-              >
-                <Icon className={`h-3.5 w-3.5 ${category === c.slug ? "" : categoryIconColor(c.icon)}`} /> {c.label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      <div className="mb-4">
-        <label className="mb-1.5 block text-[13px] font-bold">Récurrence</label>
-        <select
-          name="recurrenceType"
-          value={recurrenceType}
-          onChange={(e) => setRecurrenceType(e.target.value as typeof recurrenceType)}
-          className="w-full rounded-xl border border-line px-3 py-2.5 text-[14.5px] outline-none focus:border-brand"
-        >
-          <option value="none">Ponctuelle (pas de répétition)</option>
-          <option value="daily">Quotidienne</option>
-          <option value="weekly">Hebdomadaire</option>
-          <option value="monthly">Mensuelle</option>
-          <option value="yearly">Annuelle</option>
-          <option value="custom">Personnalisée</option>
-        </select>
-        <p className="mt-1 text-xs text-ink-muted">
-          La tâche sera régénérée automatiquement à sa clôture si elle est récurrente.
+      {fromGift ? (
+        <p className="mb-4 rounded-xl bg-sand px-3 py-2.5 text-[12.5px] text-ink-muted">
+          Tâche liée à un cadeau : sa catégorie, sa récurrence et son partage se règlent depuis Cadeaux.
         </p>
-        {/* audit UX UX-9 : sans échéance, computeNextOccurrence() ne peut
-            pas calculer la date suivante — la répétition ne se déclenche
-            jamais. On prévient plutôt que d'échouer en silence. */}
-        {recurrenceType !== "none" && !dueAt ? (
-          <p className="mt-1.5 rounded-lg bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-700">
-            Ajoute une échéance : sans elle, la répétition ne pourra pas se déclencher.
-          </p>
-        ) : null}
-      </div>
-
-      {recurrenceType === "custom" && (
-        <div className="mb-4">
-          <label className="mb-1.5 block text-[13px] font-bold">Répéter tous les</label>
-          <div className="flex gap-2.5">
-            <input
-              type="number"
-              name="recurrenceInterval"
-              min={1}
-              ref={recurrenceIntervalRef}
-              defaultValue={task?.recurrence?.interval ?? 2}
-              className="w-full rounded-xl border border-line px-3 py-2.5 text-[14.5px]"
-            />
-            <select
-              name="recurrenceUnit"
-              ref={recurrenceUnitRef}
-              defaultValue={task?.recurrence?.unit ?? "weeks"}
-              className="w-full rounded-xl border border-line px-3 py-2.5 text-[14.5px]"
-            >
-              <option value="days">jour(s)</option>
-              <option value="weeks">semaine(s)</option>
-              <option value="months">mois</option>
-              <option value="years">an(s)</option>
-            </select>
+      ) : (
+        <>
+          <div className="mb-4">
+            <label className="mb-1.5 block text-[13px] font-bold">Catégorie</label>
+            <div role="group" aria-label="Catégorie" className="flex flex-wrap gap-1.5">
+              {categories.map((c) => {
+                const Icon = categoryIcon(c.icon);
+                const agendaInfo =
+                  mode === "create" &&
+                  AGENDA_CATEGORY_INFO[c.slug] &&
+                  (!settings || isAgendaEnabled(settings, c.slug as AgendaKey))
+                    ? AGENDA_CATEGORY_INFO[c.slug]
+                    : undefined;
+                return (
+                  <button
+                    key={c.slug}
+                    type="button"
+                    aria-pressed={category === c.slug}
+                    onClick={() => {
+                      if (agendaInfo && category !== c.slug) {
+                        setAgendaPrompt({ slug: c.slug, ...agendaInfo });
+                        return;
+                      }
+                      setCategory(c.slug);
+                    }}
+                    className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12.5px] font-semibold ${
+                      category === c.slug ? "border-brand bg-brand text-white" : "border-line bg-surface text-ink-muted"
+                    }`}
+                  >
+                    <Icon className={`h-3.5 w-3.5 ${category === c.slug ? "" : categoryIconColor(c.icon)}`} /> {c.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
+
+          <div className="mb-4">
+            <label className="mb-1.5 block text-[13px] font-bold">Récurrence</label>
+            <select
+              name="recurrenceType"
+              value={recurrenceType}
+              onChange={(e) => setRecurrenceType(e.target.value as typeof recurrenceType)}
+              className="w-full rounded-xl border border-line px-3 py-2.5 text-[14.5px] outline-none focus:border-brand"
+            >
+              <option value="none">Ponctuelle (pas de répétition)</option>
+              <option value="daily">Quotidienne</option>
+              <option value="weekly">Hebdomadaire</option>
+              <option value="monthly">Mensuelle</option>
+              <option value="yearly">Annuelle</option>
+              <option value="custom">Personnalisée</option>
+            </select>
+            <p className="mt-1 text-xs text-ink-muted">
+              La tâche sera régénérée automatiquement à sa clôture si elle est récurrente.
+            </p>
+            {/* audit UX UX-9 : sans échéance, computeNextOccurrence() ne peut
+                pas calculer la date suivante — la répétition ne se déclenche
+                jamais. On prévient plutôt que d'échouer en silence. */}
+            {recurrenceType !== "none" && !dueAt ? (
+              <p className="mt-1.5 rounded-lg bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-700">
+                Ajoute une échéance : sans elle, la répétition ne pourra pas se déclencher.
+              </p>
+            ) : null}
+          </div>
+
+          {recurrenceType === "custom" && (
+            <div className="mb-4">
+              <label className="mb-1.5 block text-[13px] font-bold">Répéter tous les</label>
+              <div className="flex gap-2.5">
+                <input
+                  type="number"
+                  name="recurrenceInterval"
+                  min={1}
+                  ref={recurrenceIntervalRef}
+                  defaultValue={task?.recurrence?.interval ?? 2}
+                  className="w-full rounded-xl border border-line px-3 py-2.5 text-[14.5px]"
+                />
+                <select
+                  name="recurrenceUnit"
+                  ref={recurrenceUnitRef}
+                  defaultValue={task?.recurrence?.unit ?? "weeks"}
+                  className="w-full rounded-xl border border-line px-3 py-2.5 text-[14.5px]"
+                >
+                  <option value="days">jour(s)</option>
+                  <option value="weeks">semaine(s)</option>
+                  <option value="months">mois</option>
+                  <option value="years">an(s)</option>
+                </select>
+              </div>
+            </div>
+          )}
+
+        </>
       )}
 
       <div className="mb-4">
@@ -456,47 +468,49 @@ export function TaskForm({
         </div>
       </div>
 
-      <div className="mb-4">
-        <label className="mb-1.5 block text-[13px] font-bold">Partager avec</label>
-        <p className="mb-2 text-xs text-ink-muted">
-          Une tâche est privée par défaut (visible seulement par toi). Choisis pour chaque personne si elle peut
-          juste la voir (et commenter) ou aussi la modifier.
-        </p>
-        <div className="flex flex-col gap-2">
-          {shareable.map((p) => {
-            const role = shareRoles[p.id] ?? "none";
-            return (
-              <div
-                key={p.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line px-2.5 py-2"
-              >
-                <span className="text-sm font-medium">{p.name}</span>
-                <div className="flex overflow-hidden rounded-lg border border-line text-[11.5px] font-bold">
-                  {SHARE_OPTIONS.map((opt, i) => (
-                    <label key={opt.value} className="cursor-pointer">
-                      <input
-                        type="radio"
-                        name={`role-${p.id}`}
-                        value={opt.value}
-                        checked={role === opt.value}
-                        onChange={() => setShareRoles((prev) => ({ ...prev, [p.id]: opt.value }))}
-                        className="peer sr-only"
-                      />
-                      <span
-                        className={`inline-flex items-center px-2.5 py-1.5 ${i > 0 ? "border-l border-line" : ""} ${
-                          role === opt.value ? "bg-brand text-white" : "bg-surface text-ink-muted"
-                        }`}
-                      >
-                        {opt.label}
-                      </span>
-                    </label>
-                  ))}
+      {fromGift ? null : (
+        <div className="mb-4">
+          <label className="mb-1.5 block text-[13px] font-bold">Partager avec</label>
+          <p className="mb-2 text-xs text-ink-muted">
+            Une tâche est privée par défaut (visible seulement par toi). Choisis pour chaque personne si elle peut
+            juste la voir (et commenter) ou aussi la modifier.
+          </p>
+          <div className="flex flex-col gap-2">
+            {shareable.map((p) => {
+              const role = shareRoles[p.id] ?? "none";
+              return (
+                <div
+                  key={p.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line px-2.5 py-2"
+                >
+                  <span className="text-sm font-medium">{p.name}</span>
+                  <div className="flex overflow-hidden rounded-lg border border-line text-[11.5px] font-bold">
+                    {SHARE_OPTIONS.map((opt, i) => (
+                      <label key={opt.value} className="cursor-pointer">
+                        <input
+                          type="radio"
+                          name={`role-${p.id}`}
+                          value={opt.value}
+                          checked={role === opt.value}
+                          onChange={() => setShareRoles((prev) => ({ ...prev, [p.id]: opt.value }))}
+                          className="peer sr-only"
+                        />
+                        <span
+                          className={`inline-flex items-center px-2.5 py-1.5 ${i > 0 ? "border-l border-line" : ""} ${
+                            role === opt.value ? "bg-brand text-white" : "bg-surface text-ink-muted"
+                          }`}
+                        >
+                          {opt.label}
+                        </span>
+                      </label>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
         </div>
-      </div>
+      )}
 
       {mode === "edit" && task ? (
         <div className="mb-4">

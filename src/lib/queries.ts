@@ -136,6 +136,7 @@ interface TaskBaseRow {
   category: string;
   created_by: string;
   created_at: string;
+  gift_idea_id?: string | null;
 }
 
 // Attache les ressources liées (assignés, tags, checklist, nombre de
@@ -248,7 +249,9 @@ export async function getTasks(userId: string): Promise<Task[]> {
   );
 
   const tasks = await attachRelations(rows as unknown as TaskBaseRow[]);
-  return tasks.filter((t) => canView(t, userId) && !disabledCategories.has(t.category));
+  return tasks.filter(
+    (t) => canView(t, userId) && !disabledCategories.has(t.category) && (settings.cadeauxEnabled || !t.gift_idea_id)
+  );
 }
 
 // Renvoie la tâche si userId a le droit de la voir (créateur ou partagée

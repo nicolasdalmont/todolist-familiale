@@ -23,6 +23,7 @@ import { advanceCarActivity } from "@/lib/car";
 import { advanceHealthActivity } from "@/lib/health";
 import { advanceFinancesActivity } from "@/lib/finances";
 import { parseChecklistItems, syncChecklistItems } from "@/lib/checklist";
+import { hasOtherOpenGiftTask, onGiftTaskCompleted, onGiftTaskReopened } from "@/lib/gift-tasks";
 import type { ActivityType, Recurrence, ShareRole, TaskStatus, Visibility } from "@/lib/types";
 
 // Vérifie les droits d'un utilisateur sur une tâche par son id, sans avoir
@@ -213,6 +214,14 @@ function parseRecurrence(formData: FormData): Recurrence {
   return { type, interval: 1 };
 }
 
+// Cadeau à l'origine d'une tâche générée (migration 013), sinon null. Lecture
+// tolérante : la colonne peut ne pas exister sur une base pas encore migrée.
+async function getGiftOrigin(taskId: string): Promise<{ giftId: string; status: string } | null> {
+  const rows = await sql`select * from tasks where id = ${taskId}`;
+  const task = rows[0] as { gift_idea_id?: string | null; status: string } | undefined;
+  return task?.gift_idea_id ? { giftId: task.gift_idea_id, status: task.status } : null;
+}
+
 // --- Authentification -------------------------------------------------
 
 // Connexion "normale" : l'utilisateur a déjà défini son propre mot de
@@ -384,7 +393,11 @@ export async function updateTaskAction(formData: FormData) {
   const description = String(formData.get("description") || "");
   const dueAtRaw = String(formData.get("dueAt") || "");
   const dueAt = dueAtRaw ? parisWallTimeToUtcIso(dueAtRaw) : null;
-  const status = String(formData.get("status") || "todo");
+  let status = String(formData.get("status") || "todo");
+  const gift = await getGiftOrigin(taskId);
+  if (gift && gift.status === "done" && status !== "done" && (await hasOtherOpenGiftTask(gift.giftId, taskId))) {
+    status = "done";
+  }
   const recurrence = parseRecurrence(formData);
   const categoryRaw = String(formData.get("category") || "");
   const category = await resolveCategorySlug(categoryRaw);
@@ -394,7 +407,10 @@ export async function updateTaskAction(formData: FormData) {
   // Le créateur original garde toujours l'accès complet, même si la
   // personne qui modifie la tâche est un autre éditeur que lui.
   const shareRoles = parseShareRoles(formData, creatorId);
-  const visibility = computeVisibility(creatorId, Array.from(shareRoles.keys()));
+  let visibility = computeVisibility(creatorId, Array.from(shareRoles.keys()));
+  // Tâche générée par un cadeau : partage, catégorie et récurrence sont
+  // pilotés par l'onglet Cadeaux, les valeurs soumises sont ignorées.
+  if (gift) visibility = access.visibility!;
 
   let previousStatus: string | undefined;
   try {
@@ -405,7 +421,8 @@ export async function updateTaskAction(formData: FormData) {
       set title = ${title}, description = ${description}, due_at = ${dueAt},
           visibility = ${visibility}, status = ${status},
           completed_at = case when ${status} = 'done' then coalesce(t.completed_at, now()) else null end,
-          recurrence = ${JSON.stringify(recurrence)}, category = ${category}
+          recurrence = case when ${!!gift} then t.recurrence else ${JSON.stringify(recurrence)}::jsonb end,
+          category = case when ${!!gift} then t.category else ${category} end
       from previous
       where t.id = previous.id
       returning previous.status as previous_status
@@ -422,11 +439,13 @@ export async function updateTaskAction(formData: FormData) {
   const prevAssigneeRows = await sql`select user_id from task_assignees where task_id = ${taskId}`;
   const previouslyShared = new Set((prevAssigneeRows as { user_id: string }[]).map((a) => a.user_id));
 
-  await sql`delete from task_assignees where task_id = ${taskId}`;
-  try {
-    await insertAssignees(taskId, shareRoles);
-  } catch (e) {
-    throw new Error(e instanceof Error ? e.message : "Impossible d'enregistrer le partage.");
+  if (!gift) {
+    await sql`delete from task_assignees where task_id = ${taskId}`;
+    try {
+      await insertAssignees(taskId, shareRoles);
+    } catch (e) {
+      throw new Error(e instanceof Error ? e.message : "Impossible d'enregistrer le partage.");
+    }
   }
 
   await syncTaskTags(taskId, tagNames);
@@ -466,7 +485,7 @@ export async function updateTaskAction(formData: FormData) {
     // tâche à laquelle on a déjà accès n'est plus notifiée (ni push, ni
     // pastille) : c'est de l'ambiance, elle apparaît dans « Activité du
     // jour » via logActivity ci-dessus (audit UX INC-7, 10/09/2026).
-    const currentIds = Array.from(shareRoles.keys());
+    const currentIds = gift ? [] : Array.from(shareRoles.keys());
     const newlyShared = currentIds.filter(
       (id) => id !== userId && id !== creatorId && !previouslyShared.has(id)
     );
@@ -492,6 +511,8 @@ export async function updateTaskAction(formData: FormData) {
   // En dernier : partage, tags et checklist saisis sont alors en base.
   if (completed) {
     await handleTaskCompleted(taskId, userId);
+  } else if (gift && previousStatus === "done" && status !== "done") {
+    await onGiftTaskReopened(gift.giftId);
   }
 
   revalidatePath("/");
@@ -520,7 +541,10 @@ export async function deleteTaskAction(formData: FormData) {
   // texte.
   const taskTitle = access.title ?? "une tâche";
   let recipients: string[] = [];
-  if (access.visibility === "shared") {
+  // Pas de notification pour une tâche générée par un cadeau : sans lien vers
+  // la tâche, elle ne pourrait plus être retirée si l'entrée était ensuite
+  // masquée au destinataire.
+  if (access.visibility === "shared" && !(await getGiftOrigin(taskId))) {
     const assigneeRows = await sql`select user_id from task_assignees where task_id = ${taskId}`;
     recipients = Array.from(
       new Set([access.createdBy!, ...(assigneeRows as { user_id: string }[]).map((a) => a.user_id)])
@@ -635,9 +659,13 @@ async function handleTaskCompleted(taskId: string, userId: string) {
         car_activity_id: string | null;
         health_activity_id: string | null;
         finances_activity_id: string | null;
+        gift_idea_id?: string | null;
       }
     | undefined;
   if (!task) return;
+
+  // Origine « cadeau » : la clôture marque le cadeau acheté ou commandé.
+  if (task.gift_idea_id) await onGiftTaskCompleted(task.gift_idea_id);
 
   // Streak personnel : une clôture compte pour l'auteur de l'action, tâche
   // privée ou partagée — pas de garde de visibilité ici (voir
@@ -746,7 +774,7 @@ async function handleTaskCompleted(taskId: string, userId: string) {
 // Change le statut d'une tâche. Si elle est récurrente et clôturée
 // ("done"), régénère automatiquement la prochaine occurrence avec les
 // mêmes assignations.
-export async function setStatusAction(taskId: string, status: string) {
+export async function setStatusAction(taskId: string, status: string): Promise<{ error?: string } | void> {
   const userId = await getSessionUserId();
   if (!userId) redirect("/login");
 
@@ -754,6 +782,11 @@ export async function setStatusAction(taskId: string, status: string) {
   if (!access.exists) return;
   if (!access.canEdit) {
     throw new Error("Tu n'as pas le droit de modifier le statut de cette tâche.");
+  }
+
+  const gift = await getGiftOrigin(taskId);
+  if (gift && gift.status === "done" && status !== "done" && (await hasOtherOpenGiftTask(gift.giftId, taskId))) {
+    return { error: "Ce cadeau a déjà une autre tâche en cours." };
   }
 
   let previousStatus: string | undefined;
@@ -792,11 +825,14 @@ export async function setStatusAction(taskId: string, status: string) {
 
   if (status === "done" && previousStatus !== "done") {
     await handleTaskCompleted(taskId, userId);
+  } else if (gift && previousStatus === "done" && status !== "done") {
+    await onGiftTaskReopened(gift.giftId);
   }
 
   revalidatePath("/");
   revalidatePath("/tasks");
   revalidatePath(`/tasks/${taskId}`);
+  if (gift) revalidatePath("/cadeaux", "layout");
 }
 
 export async function addCommentAction(formData: FormData) {

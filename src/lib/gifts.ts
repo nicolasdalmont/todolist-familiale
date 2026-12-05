@@ -59,3 +59,11 @@ export function giftProgress(gifts: Array<{ status: GiftStatus; n?: number }>): 
   }
   return progress;
 }
+
+// Échéance proposée pour la tâche d'achat : 14 jours avant l'événement,
+// vide si ce jour est déjà passé.
+export function suggestedGiftDueDate(eventDate: string, today: string): string {
+  const [y, m, d] = eventDate.split("-").map(Number);
+  const day = new Date(Date.UTC(y, m - 1, d - 14)).toISOString().slice(0, 10);
+  return day >= today ? day : "";
+}

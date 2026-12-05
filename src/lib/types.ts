@@ -88,6 +88,8 @@ export interface Task {
   category: string;
   created_by: string;
   created_at: string;
+  // Renseigné pour une tâche générée par un cadeau (migration 013).
+  gift_idea_id?: string | null;
   // Personnes avec qui la tâche est partagée (le créateur n'y figure pas
   // forcément dans ce tableau côté type, mais l'est toujours en base — voir
   // src/lib/access.ts). Chaque entrée porte son rôle de partage
@@ -332,6 +334,8 @@ export interface GiftIdea {
   title: string;
   status: GiftStatus;
   note: string;
+  // Tâche ouverte « Acheter / Commander », s'il y en a une.
+  task: { id: string; dueAt: string | null; porterId: string | null } | null;
 }
 
 export interface GiftComment {

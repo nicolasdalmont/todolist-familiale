@@ -27,7 +27,11 @@ export function StatusButtons({ taskId, current }: { taskId: string; current: Ta
   function handleClick(status: TaskStatus) {
     if (status === current) return;
     startTransition(async () => {
-      await setStatusAction(taskId, status);
+      const res = await setStatusAction(taskId, status);
+      if (res?.error) {
+        toast.show({ message: res.error, tone: "error" });
+        return;
+      }
       router.refresh();
       toast.show({ message: `Statut : ${STATUS_LABELS[status]}`, tone: "success" });
     });

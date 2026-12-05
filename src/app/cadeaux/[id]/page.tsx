@@ -53,6 +53,10 @@ export default async function CadeauxEventPage({ params }: { params: { id: strin
                 créateur règle ce masquage.
               </li>
               <li>Statuts : idée, à acheter ou à commander, commandé, acheté, reçu (colis arrivé), abandonné.</li>
+              <li>
+                « À acheter » ou « à commander » crée une tâche avec un porteur ; la terminer marque le cadeau acheté
+                ou commandé.
+              </li>
               <li>Toute personne qui voit une entrée peut la commenter.</li>
             </ul>
           </HelpButton>

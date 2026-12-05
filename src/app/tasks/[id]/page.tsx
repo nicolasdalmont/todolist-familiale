@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
-import { getCategories, getComments, getProfile, getTask } from "@/lib/queries";
+import { getAppSettings, getCategories, getComments, getProfile, getTask } from "@/lib/queries";
+import { getGiftLocation } from "@/lib/gift-queries";
+import { isAgendaEnabled } from "@/lib/agendas";
 import { Topbar } from "@/components/Topbar";
 import { Avatar } from "@/components/Avatar";
 import { OverdueBadge, StatusBadge, VisibilityBadge } from "@/components/Badge";
@@ -10,7 +12,7 @@ import { ChecklistSection } from "@/components/ChecklistSection";
 import { CommentThread } from "@/components/CommentThread";
 import { Time } from "@/components/Time";
 import { HelpButton } from "@/components/HelpButton";
-import { IconArrowLeft, IconCalendar, IconCalendarPlus, IconPencil, IconRepeat, IconTag, IconUser, IconUsers } from "@/components/Icons";
+import { IconArrowLeft, IconCalendar, IconCalendarPlus, IconGift, IconPencil, IconRepeat, IconTag, IconUser, IconUsers } from "@/components/Icons";
 import { isOverdue, recurrenceLabel } from "@/lib/format";
 import { categoryIcon, categoryIconColor, resolveCategory } from "@/lib/categories";
 import { canEdit } from "@/lib/access";
@@ -31,6 +33,11 @@ export default async function TaskDetailPage({ params }: { params: { id: string 
     getComments(task.id),
     getCategories(),
   ]);
+
+  const giftLocation =
+    task.gift_idea_id && isAgendaEnabled(await getAppSettings(), "cadeaux")
+      ? await getGiftLocation(task.gift_idea_id, profile.id)
+      : null;
 
   const overdue = isOverdue(task.due_at, task.status);
   const category = resolveCategory(task.category, categories);
@@ -153,6 +160,15 @@ export default async function TaskDetailPage({ params }: { params: { id: string 
                 </span>
               ))}
             </div>
+          ) : null}
+
+          {giftLocation ? (
+            <Link
+              href={`/cadeaux/${giftLocation.eventId}?entree=${giftLocation.entryId}`}
+              className="flex items-center gap-1.5 border-t border-line-soft py-1.5 text-[13px] font-bold text-brand"
+            >
+              <IconGift className="h-4 w-4" /> Voir dans Cadeaux
+            </Link>
           ) : null}
 
           {editable ? <StatusButtons taskId={task.id} current={task.status} /> : null}

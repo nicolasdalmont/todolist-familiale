@@ -7,6 +7,17 @@ import { getSessionUserId } from "@/lib/auth";
 import { actorName, notifyUser } from "@/lib/notifications";
 import { canManageGifts } from "@/lib/gift-access";
 import { GIFT_RECURRENCES, GIFT_STATUSES } from "@/lib/gifts";
+import {
+  completeOpenGiftTask,
+  createGiftTask,
+  deleteOpenGiftTask,
+  getOpenGiftTask,
+  isEligiblePorter,
+  retitleGiftTasks,
+  syncGiftTaskAccess,
+  updateGiftTask,
+  type GiftTaskPlan,
+} from "@/lib/gift-tasks";
 import type { GiftEventRole, GiftRecurrence, GiftStatus } from "@/lib/types";
 
 // Écritures de l'onglet Cadeaux (migration 013). Chaque action revérifie les
@@ -30,7 +41,10 @@ async function requireUserId(): Promise<string> {
 async function attempt(work: () => Promise<Result>): Promise<Result> {
   try {
     const result = await work();
-    if (result.ok) revalidatePath("/cadeaux", "layout");
+    if (result.ok) {
+      // Les tâches générées changent avec les cadeaux : accueil et tâches.
+      revalidatePath("/", "layout");
+    }
     return result;
   } catch (e) {
     const code = (e as { code?: string } | null)?.code;
@@ -57,21 +71,32 @@ async function getEventRole(eventId: string, userId: string): Promise<GiftEventR
 async function getEntryAccess(entryId: string, userId: string) {
   if (!UUID.test(entryId)) return null;
   const rows = await sql`
-    select en.event_id, en.created_by from gift_entries en
+    select en.event_id, en.created_by, en.label from gift_entries en
     where en.id = ${entryId}
       and not exists (select 1 from gift_entry_hidden h where h.entry_id = en.id and h.user_id = ${userId})
   `;
-  const entry = rows[0] as { event_id: string; created_by: string } | undefined;
+  const entry = rows[0] as { event_id: string; created_by: string; label: string } | undefined;
   if (!entry) return null;
   const role = await getEventRole(entry.event_id, userId);
-  return role ? { role, createdBy: entry.created_by } : null;
+  return role ? { role, createdBy: entry.created_by, eventId: entry.event_id, label: entry.label } : null;
 }
 
 async function getGiftAccess(giftId: string, userId: string) {
   if (!UUID.test(giftId)) return null;
-  const rows = await sql`select entry_id from gift_ideas where id = ${giftId}`;
-  const gift = rows[0] as { entry_id: string } | undefined;
-  return gift ? getEntryAccess(gift.entry_id, userId) : null;
+  const rows = await sql`select entry_id, title, status from gift_ideas where id = ${giftId}`;
+  const gift = rows[0] as { entry_id: string; title: string; status: GiftStatus } | undefined;
+  if (!gift) return null;
+  const access = await getEntryAccess(gift.entry_id, userId);
+  return access ? { ...access, entryId: gift.entry_id, title: gift.title, status: gift.status } : null;
+}
+
+// Message de refus si une des lignes (titre du cadeau, nom du porteur)
+// signale une tâche ouverte que le changement priverait de porteur.
+async function porterBlock(query: PromiseLike<unknown>): Promise<Result | null> {
+  const row = ((await query) as { title: string; name: string }[])[0];
+  return row
+    ? { error: `${row.name} porte la tâche de « ${row.title} » : choisis d'abord un autre porteur.` }
+    : null;
 }
 
 // --- Événements -----------------------------------------------------------
@@ -155,6 +180,23 @@ export async function updateGiftEventAction(eventId: string, formData: FormData)
     const previous = (previousRows as { user_id: string }[]).map((r) => r.user_id);
     const removed = previous.filter((id) => !ids.includes(id));
 
+    // Un porteur ne peut pas être retiré ni repassé en « Partage » tant que
+    // sa tâche est ouverte. Les entrées masquées au créateur sont ignorées
+    // ici (les citer les dévoilerait) : syncGiftTaskAccess() les réattribue.
+    const losing = previous.filter((id) => !ids.some((x, i) => x === id && roles[i] === "collab"));
+    const blocked = await porterBlock(
+      sql`select g.title, u.name
+          from gift_ideas g
+          join gift_entries en on en.id = g.entry_id
+          join users u on u.id = g.porter_id
+          join tasks t on t.gift_idea_id = g.id and t.status <> 'done'
+          where en.event_id = ${eventId} and g.porter_id = any(${losing}::uuid[])
+            and not exists (select 1 from gift_entry_hidden h where h.entry_id = en.id and h.user_id = ${userId})`
+    );
+    if (blocked) return blocked;
+    const nameRows = await sql`select name from gift_events where id = ${eventId}`;
+    const renamed = (nameRows[0] as { name: string }).name !== event.name;
+
     await sql.transaction([
       // Changer la date fait repartir la série de la nouvelle date. Une
       // occurrence déjà renouvelée ne porte plus la série : récurrence figée.
@@ -175,6 +217,8 @@ export async function updateGiftEventAction(eventId: string, formData: FormData)
       sql`delete from notifications where gift_event_id = ${eventId} and user_id = any(${removed}::uuid[])`,
     ]);
 
+    await syncGiftTaskAccess(eventId);
+    if (renamed) await retitleGiftTasks({ eventId });
     await notifyShared(eventId, userId, event.name, ids.filter((id) => !previous.includes(id)));
     return { ok: true };
   });
@@ -255,13 +299,24 @@ export async function updateGiftEntryAction(entryId: string, formData: FormData)
     if (access.createdBy !== userId) {
       await sql`update gift_entries set label = ${entry.label} where id = ${entryId}`;
     } else {
+      const masked = entry.hiddenIds.filter((id) => id !== userId);
+      const blocked = await porterBlock(
+        sql`select g.title, u.name
+            from gift_ideas g
+            join users u on u.id = g.porter_id
+            join tasks t on t.gift_idea_id = g.id and t.status <> 'done'
+            where g.entry_id = ${entryId} and g.porter_id = any(${masked}::uuid[])`
+      );
+      if (blocked) return blocked;
       await sql.transaction([
         sql`update gift_entries set label = ${entry.label}, linked_user_id = ${entry.linkedUserId}
             where id = ${entryId}`,
         sql`delete from gift_entry_hidden where entry_id = ${entryId}`,
         insertHidden(entryId, userId, entry.hiddenIds),
       ]);
+      await syncGiftTaskAccess(access.eventId);
     }
+    if (access.label !== entry.label) await retitleGiftTasks({ entryId });
     return { ok: true };
   });
 }
@@ -306,19 +361,37 @@ export async function updateGiftAction(giftId: string, rawTitle: string, rawNote
     if (!access) return NOT_FOUND;
     if (!canManageGifts(access.role)) return FORBIDDEN;
     await sql`update gift_ideas set title = ${title}, note = ${note} where id = ${giftId}`;
+    if (access.title !== title) await retitleGiftTasks({ giftId });
     return { ok: true };
   });
 }
 
-export async function setGiftStatusAction(giftId: string, status: GiftStatus): Promise<Result> {
+// `plan` (porteur, échéance) : exigé pour passer à « à acheter » ou « à
+// commander » sans tâche ouverte ; facultatif ensuite pour les modifier.
+export async function setGiftStatusAction(giftId: string, status: GiftStatus, plan?: GiftTaskPlan): Promise<Result> {
   const userId = await requireUserId();
   if (!GIFT_STATUSES.includes(status)) return { error: "Statut invalide." };
+  if (plan && plan.dueDate && !/^\d{4}-\d{2}-\d{2}$/.test(plan.dueDate)) return { error: "Échéance invalide." };
 
   return attempt(async () => {
     const access = await getGiftAccess(giftId, userId);
     if (!access) return NOT_FOUND;
     if (!canManageGifts(access.role)) return FORBIDDEN;
+
+    if (status === "to_buy" || status === "to_order") {
+      if (plan && !(UUID.test(plan.porterId) && (await isEligiblePorter(access.entryId, plan.porterId)))) {
+        return { error: "Cette personne ne peut pas porter la tâche." };
+      }
+      const params = { eventId: access.eventId, giftId, status, actorId: userId };
+      if (await getOpenGiftTask(giftId)) await updateGiftTask({ ...params, plan });
+      else if (plan) await createGiftTask({ ...params, plan });
+      else return { error: "Choisis un porteur pour la tâche." };
+      return { ok: true };
+    }
+
     await sql`update gift_ideas set status = ${status} where id = ${giftId}`;
+    if (status === "idea" || status === "abandoned") await deleteOpenGiftTask(giftId);
+    else await completeOpenGiftTask(giftId, userId);
     return { ok: true };
   });
 }

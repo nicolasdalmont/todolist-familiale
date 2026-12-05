@@ -88,7 +88,7 @@ export async function getGiftEvent(eventId: string, userId: string): Promise<Gif
   if (entryRows.length === 0) return { ...event, entries: [] };
 
   const ids = entryRows.map((r) => r.id);
-  const [hiddenRows, giftRows, commentRows] = await Promise.all([
+  const [hiddenRows, giftRows, commentRows, taskRows] = await Promise.all([
     sql`select entry_id, user_id from gift_entry_hidden where entry_id = any(${ids}::uuid[])`,
     sql`
       select id, entry_id, title, status, note from gift_ideas
@@ -102,7 +102,19 @@ export async function getGiftEvent(eventId: string, userId: string): Promise<Gif
       where c.entry_id = any(${ids}::uuid[])
       order by c.created_at
     `,
+    sql`
+      select t.id, t.due_at, t.gift_idea_id, g.porter_id
+      from tasks t
+      join gift_ideas g on g.id = t.gift_idea_id
+      where g.entry_id = any(${ids}::uuid[]) and t.status <> 'done'
+    `,
   ]);
+  const openTasks = new Map(
+    (taskRows as Array<{ id: string; due_at: string | null; gift_idea_id: string; porter_id: string | null }>).map((t) => [
+      t.gift_idea_id,
+      { id: t.id, dueAt: t.due_at ? new Date(t.due_at).toISOString() : null, porterId: t.porter_id },
+    ])
+  );
 
   const entries: GiftEntry[] = entryRows.map((r) => ({
     id: r.id,
@@ -114,7 +126,7 @@ export async function getGiftEvent(eventId: string, userId: string): Promise<Gif
       .map((h) => h.user_id),
     gifts: (giftRows as Array<GiftIdea & { entry_id: string }>)
       .filter((g) => g.entry_id === r.id)
-      .map((g) => ({ id: g.id, title: g.title, status: g.status, note: g.note })),
+      .map((g) => ({ id: g.id, title: g.title, status: g.status, note: g.note, task: openTasks.get(g.id) ?? null })),
     comments: (
       commentRows as Array<{
         id: string;
@@ -138,4 +150,21 @@ export async function getGiftEvent(eventId: string, userId: string): Promise<Gif
   }));
 
   return { ...event, entries };
+}
+
+// Emplacement du cadeau d'une tâche générée, pour le lien « Voir dans
+// Cadeaux ». null si l'entrée n'est pas visible par userId.
+export async function getGiftLocation(giftId: string, userId: string): Promise<{ eventId: string; entryId: string } | null> {
+  const rows = await sql`
+    select en.id as entry_id, en.event_id
+    from gift_ideas g
+    join gift_entries en on en.id = g.entry_id
+    join gift_events e on e.id = en.event_id
+    where g.id = ${giftId}
+      and (e.created_by = ${userId}
+           or exists (select 1 from gift_event_members m where m.event_id = e.id and m.user_id = ${userId}))
+      and not exists (select 1 from gift_entry_hidden h where h.entry_id = en.id and h.user_id = ${userId})
+  `;
+  const row = rows[0] as { entry_id: string; event_id: string } | undefined;
+  return row ? { eventId: row.event_id, entryId: row.entry_id } : null;
 }

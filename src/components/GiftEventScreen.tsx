@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState, useTransition, type FormEvent } from "react";
+import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { GiftEntry, GiftEventDetail, GiftIdea, GiftPerson, GiftStatus } from "@/lib/types";
 import {
@@ -15,7 +16,9 @@ import {
   updateGiftEntryAction,
 } from "@/lib/gift-actions";
 import { canManageGifts } from "@/lib/gift-access";
-import { GIFT_ROLE_LABELS, GIFT_STATUSES, GIFT_STATUS_LABELS, GIFT_STATUS_STYLES, giftProgress } from "@/lib/gifts";
+import { GIFT_ROLE_LABELS, GIFT_STATUSES, GIFT_STATUS_LABELS, GIFT_STATUS_STYLES, giftProgress, suggestedGiftDueDate } from "@/lib/gifts";
+import { dateKeyFromDate, dateKeyFromIso, formatDateOnly } from "@/lib/format";
+import { GiftTaskForm } from "@/components/GiftTaskForm";
 import { useToast } from "@/components/Toast";
 import { Avatar } from "@/components/Avatar";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -35,11 +38,38 @@ const iconButton = "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg
 const field = "w-full rounded-xl border border-line px-3 py-2 text-[13.5px] outline-none focus:border-brand";
 const smallButton = "shrink-0 rounded-xl bg-brand px-3.5 py-2 text-[13px] font-bold text-white disabled:opacity-50";
 
-function GiftRow({ gift, canManage, run, isPending }: { gift: GiftIdea; canManage: boolean; run: Run; isPending: boolean }) {
+// Ce qu'il faut pour planifier la tâche d'achat d'un cadeau de l'entrée.
+type TaskContext = { porters: GiftPerson[]; currentUserId: string; eventDate: string };
+
+function GiftRow({
+  gift,
+  canManage,
+  context,
+  run,
+  isPending,
+}: {
+  gift: GiftIdea;
+  canManage: boolean;
+  context: TaskContext;
+  run: Run;
+  isPending: boolean;
+}) {
+  // Statut visé tant que le porteur et l'échéance sont en cours de saisie.
+  const [planning, setPlanning] = useState<"to_buy" | "to_order" | null>(null);
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(gift.title);
   const [note, setNote] = useState(gift.note);
   const [confirmDelete, setConfirmDelete] = useState(false);
+
+  const toGet = gift.status === "to_buy" || gift.status === "to_order";
+  const porter = context.porters.find((p) => p.id === gift.task?.porterId);
+
+  function changeStatus(status: GiftStatus) {
+    // Une tâche à créer demande d'abord un porteur ; sinon, changement direct.
+    if ((status === "to_buy" || status === "to_order") && !gift.task) return setPlanning(status);
+    setPlanning(null);
+    run(() => setGiftStatusAction(gift.id, status));
+  }
 
   function startEditing() {
     setTitle(gift.title);
@@ -111,10 +141,10 @@ function GiftRow({ gift, canManage, run, isPending }: { gift: GiftIdea; canManag
         {canManage ? (
           <>
             <select
-              value={gift.status}
+              value={planning ?? gift.status}
               disabled={isPending}
               aria-label={`Statut de ${gift.title}`}
-              onChange={(e) => run(() => setGiftStatusAction(gift.id, e.target.value as GiftStatus))}
+              onChange={(e) => changeStatus(e.target.value as GiftStatus)}
               className={`shrink-0 rounded-lg border bg-transparent px-1.5 py-1 text-[12px] font-semibold outline-none ${GIFT_STATUS_STYLES[gift.status]}`}
             >
               {GIFT_STATUSES.map((s) => (
@@ -134,6 +164,48 @@ function GiftRow({ gift, canManage, run, isPending }: { gift: GiftIdea; canManag
         )}
       </div>
       {gift.note ? <p className="mt-1 whitespace-pre-wrap break-words text-[12.5px] text-ink-muted">{gift.note}</p> : null}
+      {gift.task ? (
+        <p className="mt-1 flex flex-wrap items-center gap-x-2 text-[12px] text-ink-muted">
+          <span>
+            Tâche : {porter?.name ?? "sans porteur"}
+            {gift.task.dueAt ? ` · pour le ${formatDateOnly(dateKeyFromIso(gift.task.dueAt))}` : ""}
+          </span>
+          <Link href={`/tasks/${gift.task.id}`} className="font-bold text-brand underline">
+            Voir
+          </Link>
+          {canManage && toGet && !planning ? (
+            <button type="button" onClick={() => setPlanning(gift.status as "to_buy" | "to_order")} className="font-bold text-brand underline">
+              Modifier
+            </button>
+          ) : null}
+        </p>
+      ) : canManage && toGet && !planning ? (
+        <button type="button" onClick={() => setPlanning(gift.status as "to_buy" | "to_order")} className="mt-1 text-[12px] font-bold text-brand underline">
+          Créer la tâche
+        </button>
+      ) : null}
+      {planning && canManage ? (
+        <GiftTaskForm
+          porters={context.porters}
+          initialPorterId={gift.task?.porterId ?? context.currentUserId}
+          initialDueDate={
+            gift.task
+              ? gift.task.dueAt
+                ? dateKeyFromIso(gift.task.dueAt)
+                : ""
+              : suggestedGiftDueDate(context.eventDate, dateKeyFromDate(new Date()))
+          }
+          submitLabel={gift.task ? "Enregistrer" : "Créer la tâche"}
+          isPending={isPending}
+          onCancel={() => setPlanning(null)}
+          onSubmit={(plan) =>
+            run(
+              () => setGiftStatusAction(gift.id, planning, plan),
+              () => setPlanning(null)
+            )
+          }
+        />
+      ) : null}
     </div>
   );
 }
@@ -224,6 +296,13 @@ function EntryDetail({
   const linked = family.find((p) => p.id === entry.linkedUserId);
   const hidden = family.filter((p) => entry.hiddenFrom.includes(p.id));
   const participantIds = new Set([event.owner.id, ...event.members.map((m) => m.id)]);
+  const taskContext: TaskContext = {
+    porters: [event.owner, ...event.members.filter((m) => m.role === "collab")].filter(
+      (p) => !entry.hiddenFrom.includes(p.id)
+    ),
+    currentUserId,
+    eventDate: event.eventDate,
+  };
 
   if (editing) {
     return (
@@ -287,7 +366,7 @@ function EntryDetail({
       ) : null}
 
       {entry.gifts.map((g) => (
-        <GiftRow key={g.id} gift={g} canManage={canManage} run={run} isPending={isPending} />
+        <GiftRow key={g.id} gift={g} canManage={canManage} context={taskContext} run={run} isPending={isPending} />
       ))}
       {entry.gifts.length === 0 && !canManage ? <p className="text-[12.5px] text-ink-muted">Aucun cadeau pour l&apos;instant.</p> : null}
       {canManage ? (
